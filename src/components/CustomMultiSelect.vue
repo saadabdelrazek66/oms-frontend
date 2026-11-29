@@ -1,9 +1,16 @@
 <template>
-  <div class="custom-multiselect" ref="dropdownRef">
+  <div
+    class="custom-multiselect"
+    :class="{ open: isOpen, disabled: disabled }"
+    ref="dropdownRef"
+    @keydown.esc="isOpen = false"
+  >
     <button
       type="button"
       class="multiselect-toggle"
       :class="{ disabled: disabled }"
+      :aria-expanded="isOpen"
+      aria-haspopup="listbox"
       @click="toggleDropdown"
       :disabled="disabled"
     >
@@ -14,23 +21,21 @@
       </span>
       <span class="arrow" :class="{ up: isOpen }">▼</span>
     </button>
-    <div v-if="isOpen" class="dropdown-menu">
+    <div v-if="isOpen" class="dropdown-menu" role="listbox" aria-multiselectable="true">
       <div v-if="options.length === 0" class="no-options">لا توجد خيارات</div>
-      <label
+      <button
         v-for="option in options"
         :key="option.value"
+        type="button"
+        role="option"
+        :aria-selected="isSelected(option.value)"
         class="dropdown-item"
         :class="{ selected: isSelected(option.value) }"
+        @click.stop="toggleSelection(option.value)"
       >
-        <input
-          type="checkbox"
-          :value="option.value"
-          :checked="isSelected(option.value)"
-          @change="toggleSelection(option.value)"
-        />
-        <span class="checkbox-box"></span>
+        <span class="checkbox-box" aria-hidden="true"></span>
         <span class="label-text">{{ option.label }}</span>
-      </label>
+      </button>
     </div>
   </div>
 </template>
@@ -143,6 +148,10 @@ onBeforeUnmount(() => {
   font-family: inherit;
 }
 
+.custom-multiselect.open {
+  z-index: 120;
+}
+
 .multiselect-toggle {
   width: 100%;
   padding: 6px 10px;
@@ -192,18 +201,22 @@ onBeforeUnmount(() => {
 .dropdown-menu {
   position: absolute;
   top: 100%;
-  left: 0;
   right: 0;
-  z-index: 100;
+  left: auto;
+  z-index: 130;
   background: #fff;
   border: 1px solid #dcdcdc;
-  border-radius: 4px;
-  box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+  border-radius: 6px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
   margin-top: 4px;
-  max-height: 200px;
+  max-height: 210px;
   overflow-y: auto;
-  min-width: 150px;
+  overflow-x: hidden;
+  min-width: 170px;
+  width: max-content;
+  max-width: 240px;
   text-align: right;
+  box-sizing: border-box;
 }
 
 .no-options {
@@ -214,11 +227,19 @@ onBeforeUnmount(() => {
 }
 
 .dropdown-item {
+  width: 100%;
+  border: none;
+  background: transparent;
+  font-family: inherit;
   display: flex;
   align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
   padding: 8px 10px;
   cursor: pointer;
-  transition: background 0.1s;
+  text-align: right;
+  box-sizing: border-box;
+  transition: background 0.12s;
 }
 .dropdown-item:hover {
   background: #f5f5f5;
@@ -226,11 +247,9 @@ onBeforeUnmount(() => {
 .dropdown-item.selected {
   background: #e3f2fd;
 }
-
-.dropdown-item input {
-  position: absolute;
-  opacity: 0;
-  cursor: pointer;
+.dropdown-item:focus-visible {
+  outline: 2px solid #2196f3;
+  outline-offset: -2px;
 }
 
 .checkbox-box {
@@ -238,16 +257,15 @@ onBeforeUnmount(() => {
   height: 14px;
   border: 1px solid #ccc;
   border-radius: 3px;
-  margin-left: 8px;
   position: relative;
   background: #fff;
   flex-shrink: 0;
 }
-.dropdown-item input:checked + .checkbox-box {
+.dropdown-item.selected .checkbox-box {
   background: #2196f3;
   border-color: #2196f3;
 }
-.dropdown-item input:checked + .checkbox-box::after {
+.dropdown-item.selected .checkbox-box::after {
   content: '';
   position: absolute;
   left: 4px;
@@ -263,5 +281,8 @@ onBeforeUnmount(() => {
   font-size: 11px;
   color: #333;
   user-select: none;
+  white-space: normal;
+  word-break: break-word;
+  line-height: 1.35;
 }
 </style>

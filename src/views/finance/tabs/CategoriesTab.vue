@@ -74,6 +74,9 @@
         <div class="cat-card-header">
           <span class="cat-big-icon">{{ cat.icon || '📁' }}</span>
           <div class="cat-badges-wrap">
+            <span v-if="cat.type === 'expense' && cat.default_expense_cycle_label" class="cycle-type-pill">
+              📅 {{ cat.default_expense_cycle === 'custom' ? `مخصص (${cat.default_allocation_months} ش)` : cat.default_expense_cycle_label }}
+            </span>
             <span v-if="cat.cost_type === 'fixed' || cat.slug === 'office_rent'" class="cost-type-pill">مصروف ثابت</span>
             <span class="type-pill" :class="cat.type === 'income' ? 'type-income' : 'type-expense'">
               {{ cat.type === 'income' ? 'إيراد' : 'مصروف' }}
@@ -478,5 +481,15 @@ const resetFilter = () => {
   padding: 30px;
   color: #64748b;
   font-size: 13px;
+}
+
+.cycle-type-pill {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.28);
 }
 </style>

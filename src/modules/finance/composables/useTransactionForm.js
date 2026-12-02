@@ -1,7 +1,13 @@
 import { computed, reactive, ref, watch } from 'vue'
 import api from '@/axios'
 import alertService from '@/services/alertService'
-import { formatLocalDate, formatLocalMonth } from '../utils/financeHelpers'
+import {
+  EXPENSE_CYCLE_OPTIONS,
+  buildExpenseScheduleSummary,
+  formatLocalDate,
+  formatLocalMonth,
+  getCycleDefaultMonths,
+} from '../utils/financeHelpers'
 
 const mapAccountToPaymentMethod = (account) => {
   if (!account) return 'cash'
@@ -70,8 +76,14 @@ export function useTransactionForm(props, emit) {
     entity_id: null,
     revenue_nature: 'recurring_retainer',
     salary_month: formatLocalMonth(),
+    expense_cycle: 'unscheduled',
+    allocation_months: 1,
+    allocation_start_month: formatLocalMonth(),
     existing_attachment_name: '',
   })
+
+  const expenseCycleTouched = ref(false)
+  const allocationStartTouched = ref(false)
 
   const activeAccounts = computed(() => props.accounts.filter((a) => a.is_active !== false))
   const selectedAccount = computed(() => props.accounts.find((a) => a.id == form.account_id))
@@ -85,10 +97,14 @@ export function useTransactionForm(props, emit) {
       props.transaction.account_id == form.account_id &&
       props.transaction.status === 'completed'
     ) {
+      const originalAmt =
+        props.transaction.is_amortized_installment && props.transaction.original_amount
+          ? props.transaction.original_amount
+          : props.transaction.amount
       bal +=
         props.transaction.type === 'expense'
-          ? Number(props.transaction.amount || 0)
-          : -Number(props.transaction.amount || 0)
+          ? Number(originalAmt || 0)
+          : -Number(originalAmt || 0)
     }
     return bal
   })
@@ -154,6 +170,29 @@ export function useTransactionForm(props, emit) {
     }
   }
 
+  const isEditingAmortizedInstallment = computed(() => Boolean(props.transaction?.is_amortized_installment))
+
+  const effectiveAllocationMonths = computed(() =>
+    getCycleDefaultMonths(form.expense_cycle, form.allocation_months),
+  )
+
+  const expenseAmortizationPreview = computed(() =>
+    buildExpenseScheduleSummary(
+      form.amount,
+      effectiveAllocationMonths.value,
+      form.allocation_start_month || (form.transaction_date ? form.transaction_date.slice(0, 7) : formatLocalMonth()),
+    ),
+  )
+
+  const onExpenseCycleChanged = () => {
+    expenseCycleTouched.value = true
+    form.allocation_months = getCycleDefaultMonths(form.expense_cycle, form.allocation_months)
+  }
+
+  const onAllocationStartChanged = () => {
+    allocationStartTouched.value = true
+  }
+
   const onCategoryChanged = () => {
     if (isSalaryCategory.value && !form.salary_month) {
       form.salary_month = formatLocalMonth()
@@ -162,10 +201,17 @@ export function useTransactionForm(props, emit) {
       form.amount = String(selectedCategory.value.fixed_amount)
       validateAmount(false)
     }
+    if (form.type === 'expense' && !isEditing.value && !expenseCycleTouched.value && selectedCategory.value) {
+      form.expense_cycle = selectedCategory.value.default_expense_cycle || 'unscheduled'
+      form.allocation_months =
+        selectedCategory.value.default_allocation_months ||
+        getCycleDefaultMonths(form.expense_cycle, 1)
+    }
   }
 
   const setType = (type) => {
     form.type = type
+    expenseCycleTouched.value = false
     const matchingCat = props.categories.find((c) => c.type === type && c.is_active !== false)
     form.category_id = matchingCat ? matchingCat.id : ''
     if (isFixedCategory.value && selectedCategory.value?.fixed_amount) {
@@ -175,6 +221,14 @@ export function useTransactionForm(props, emit) {
   }
 
   watch(() => form.category_id, onCategoryChanged)
+  watch(
+    () => form.transaction_date,
+    (newDate) => {
+      if (form.type === 'expense' && newDate && !allocationStartTouched.value && !isEditing.value) {
+        form.allocation_start_month = newDate.slice(0, 7)
+      }
+    },
+  )
   watch([() => form.type, () => form.amount, () => form.account_id], () => validateAmount(false))
 
   const selectedUserSalaryInfo = computed(() => {
@@ -367,13 +421,18 @@ export function useTransactionForm(props, emit) {
 
     if (props.transaction) {
       const t = props.transaction
+      expenseCycleTouched.value = true
+      allocationStartTouched.value = Boolean(t.allocation_start_month)
       form.type = t.type || 'expense'
-      form.amount = t.amount || ''
+      form.amount = t.is_amortized_installment && t.original_amount ? String(t.original_amount) : (t.amount || '')
       form.currency = t.currency || 'EGP'
       form.account_id = t.account_id || ''
       form.category_id = t.category_id || ''
       form.payment_method = t.payment_method || 'cash'
-      form.transaction_date = t.transaction_date || formatLocalDate()
+      form.transaction_date =
+        t.is_amortized_installment && t.original_transaction_date
+          ? t.original_transaction_date
+          : (t.transaction_date || formatLocalDate())
       form.reference_number = t.reference_number || ''
       form.notes = t.notes || ''
       form.beneficiary_name = t.beneficiary_name || ''
@@ -381,6 +440,10 @@ export function useTransactionForm(props, emit) {
       form.entity_id = t.entity_id || null
       form.revenue_nature = t.revenue_nature || 'recurring_retainer'
       form.salary_month = t.salary_month || formatLocalMonth()
+      form.expense_cycle = t.expense_cycle || 'unscheduled'
+      form.allocation_months = t.allocation_months || getCycleDefaultMonths(form.expense_cycle, 1)
+      form.allocation_start_month =
+        t.allocation_start_month || (form.transaction_date ? form.transaction_date.slice(0, 7) : formatLocalMonth())
       form.existing_attachment_name = t.attachment_name || ''
 
       if (t.entity_type?.includes('User')) {
@@ -436,6 +499,8 @@ export function useTransactionForm(props, emit) {
       form.category_id = defaultCat ? defaultCat.id : ''
     }
 
+    expenseCycleTouched.value = false
+    allocationStartTouched.value = false
     const currentAcc = props.accounts.find((a) => a.id == form.account_id) || props.accounts[0]
     form.payment_method = mapAccountToPaymentMethod(currentAcc)
     form.transaction_date = formatLocalDate()
@@ -446,6 +511,9 @@ export function useTransactionForm(props, emit) {
     form.entity_id = null
     form.revenue_nature = 'recurring_retainer'
     form.salary_month = props.prefilledMonth || formatLocalMonth()
+    form.expense_cycle = 'unscheduled'
+    form.allocation_months = 1
+    form.allocation_start_month = form.transaction_date.slice(0, 7)
     form.existing_attachment_name = ''
 
     if (props.prefilledUser) {
@@ -552,6 +620,19 @@ export function useTransactionForm(props, emit) {
       if (form.reference_number) formData.append('reference_number', form.reference_number)
       if (form.notes) formData.append('notes', form.notes)
 
+      if (form.type === 'expense') {
+        if (form.expense_cycle === 'custom' && (!form.allocation_months || Number(form.allocation_months) < 1)) {
+          alertService.toast('❌ يرجى تحديد عدد أشهر التوزيع عند اختيار مدة مخصصة', 'error')
+          submitting.value = false
+          return
+        }
+        formData.append('expense_cycle', form.expense_cycle || 'unscheduled')
+        formData.append('allocation_months', String(effectiveAllocationMonths.value))
+        if (form.allocation_start_month) {
+          formData.append('allocation_start_month', form.allocation_start_month)
+        }
+      }
+
       if (form.type === 'expense' && isSalaryCategory.value) {
         formData.append('salary_month', form.salary_month)
         if (salaryEntityType.value === 'system') {
@@ -632,6 +713,12 @@ export function useTransactionForm(props, emit) {
     selectedCategory,
     isFixedCategory,
     isSalaryCategory,
+    isEditingAmortizedInstallment,
+    expenseCycleOptions: EXPENSE_CYCLE_OPTIONS,
+    effectiveAllocationMonths,
+    expenseAmortizationPreview,
+    onExpenseCycleChanged,
+    onAllocationStartChanged,
     selectedUserSalaryInfo,
     setType,
     onCategoryChanged,

@@ -65,6 +65,29 @@
                 </div>
               </div>
 
+              <!-- دورية المصروف الافتراضية وتوزيعه (فقط إذا كان مصروف) -->
+              <div v-if="form.type === 'expense'" class="form-group">
+                <label class="form-label">دورية السداد الافتراضية</label>
+                <select v-model="form.default_expense_cycle" class="form-select" @change="onDefaultCycleChange">
+                  <option v-for="opt in EXPENSE_CYCLE_OPTIONS" :key="opt.value" :value="opt.value">
+                    {{ opt.label }}
+                  </option>
+                </select>
+              </div>
+
+              <div v-if="form.type === 'expense' && form.default_expense_cycle === 'custom'" class="form-group">
+                <label class="form-label required">عدد الأشهر الافتراضي للتوزيع</label>
+                <input
+                  v-model.number="form.default_allocation_months"
+                  type="number"
+                  min="1"
+                  max="120"
+                  required
+                  class="form-input"
+                  placeholder="مثال: 18"
+                />
+              </div>
+
               <!-- الحالة -->
               <div class="form-group">
                 <label class="form-label">الحالة</label>
@@ -130,6 +153,7 @@
 import { ref, reactive, watch, computed } from 'vue'
 import api from '@/axios'
 import alertService from '@/services/alertService'
+import { EXPENSE_CYCLE_OPTIONS, getCycleDefaultMonths } from '@/modules/finance/utils/financeHelpers'
 
 const props = defineProps({
   show: { type: Boolean, default: false },
@@ -149,12 +173,21 @@ const form = reactive({
   type: 'expense',
   cost_type: 'variable',
   fixed_amount: '',
+  default_expense_cycle: 'unscheduled',
+  default_allocation_months: 1,
   icon: '📁',
   color: '#38bdf8',
   is_active: true,
   description: '',
   is_system: false,
 })
+
+const onDefaultCycleChange = () => {
+  form.default_allocation_months = getCycleDefaultMonths(
+    form.default_expense_cycle,
+    form.default_allocation_months,
+  )
+}
 
 const initForm = () => {
   if (props.category) {
@@ -164,6 +197,8 @@ const initForm = () => {
     form.fixed_amount = (props.category.fixed_amount !== null && props.category.fixed_amount !== undefined && props.category.fixed_amount !== '')
       ? props.category.fixed_amount
       : ''
+    form.default_expense_cycle = props.category.default_expense_cycle || 'unscheduled'
+    form.default_allocation_months = props.category.default_allocation_months || getCycleDefaultMonths(form.default_expense_cycle, 1)
     form.icon = props.category.icon || '📁'
     form.color = props.category.color || '#38bdf8'
     form.is_active = props.category.is_active !== false
@@ -174,6 +209,8 @@ const initForm = () => {
     form.type = props.defaultType || 'expense'
     form.cost_type = 'variable'
     form.fixed_amount = ''
+    form.default_expense_cycle = 'unscheduled'
+    form.default_allocation_months = 1
     form.icon = '📁'
     form.color = '#38bdf8'
     form.is_active = true
@@ -194,6 +231,13 @@ const submitForm = async () => {
     }
   }
 
+  if (form.type === 'expense' && form.default_expense_cycle === 'custom') {
+    if (!form.default_allocation_months || Number(form.default_allocation_months) < 1) {
+      alertService.toast('❌ يرجى تحديد عدد أشهر التوزيع الافتراضي (شهر واحد على الأقل)', 'error')
+      return
+    }
+  }
+
   submitting.value = true
   try {
     const payload = {
@@ -202,6 +246,10 @@ const submitForm = async () => {
       fixed_amount: (form.type === 'expense' && form.cost_type === 'fixed' && form.fixed_amount !== '')
         ? Number(form.fixed_amount)
         : null,
+      default_expense_cycle: form.type === 'expense' ? (form.default_expense_cycle || 'unscheduled') : 'unscheduled',
+      default_allocation_months: form.type === 'expense'
+        ? getCycleDefaultMonths(form.default_expense_cycle, form.default_allocation_months)
+        : 1,
     }
 
     let res

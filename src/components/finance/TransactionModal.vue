@@ -333,6 +333,97 @@
           </div>
         </div>
 
+        <!-- تنبيه تعديل أصل اشتراك موزع -->
+        <div v-if="isEditingAmortizedInstallment" class="amortization-edit-notice">
+          <span>ℹ️</span>
+          <div>
+            <strong>تعديل أصل المصروف الموزع:</strong>
+            <span>أنت تعدل إجمالي الاشتراك الأصلي ({{ Number(form.amount || 0).toLocaleString() }} {{ form.currency }})، وسيتم إعادة احتساب حصص كل الشهور تلقائياً عند الحفظ.</span>
+          </div>
+        </div>
+
+        <!-- ================= دورية المصروف وتوزيعه على الشهور ================= -->
+        <div v-if="form.type === 'expense'" class="contextual-box expense-cycle-box">
+          <div class="box-title">
+            <span>📅</span>
+            <h4>دورية السداد وتوزيع التكلفة على الشهور</h4>
+          </div>
+
+          <div class="form-grid">
+            <div class="form-group">
+              <div class="form-label-row">
+                <label class="form-label required">نوع / دورية المصروف</label>
+              </div>
+              <select v-model="form.expense_cycle" class="form-select" @change="onExpenseCycleChanged">
+                <option v-for="opt in expenseCycleOptions" :key="opt.value" :value="opt.value">
+                  {{ opt.label }}
+                </option>
+              </select>
+            </div>
+
+            <div v-if="form.expense_cycle === 'custom'" class="form-group">
+              <div class="form-label-row">
+                <label class="form-label required">عدد الشهور للتوزيع</label>
+              </div>
+              <input
+                v-model.number="form.allocation_months"
+                type="number"
+                min="1"
+                max="120"
+                required
+                class="form-input"
+                placeholder="مثال: 18"
+              />
+            </div>
+
+            <div v-else class="form-group">
+              <div class="form-label-row">
+                <label class="form-label">شهر بداية التوزيع</label>
+                <span class="text-hint">(تلقائياً شهر الدفع)</span>
+              </div>
+              <input
+                v-model="form.allocation_start_month"
+                type="month"
+                class="form-input"
+                @change="onAllocationStartChanged"
+              />
+            </div>
+          </div>
+
+          <div v-if="form.expense_cycle === 'custom'" class="form-group mt-2">
+            <div class="form-label-row">
+              <label class="form-label">شهر بداية التوزيع</label>
+              <span class="text-hint">(تلقائياً شهر الدفع)</span>
+            </div>
+            <input
+              v-model="form.allocation_start_month"
+              type="month"
+              class="form-input"
+              @change="onAllocationStartChanged"
+            />
+          </div>
+
+          <!-- المعاينة الحية للتوزيع الشهري -->
+          <div v-if="expenseAmortizationPreview.isSpread" class="amortization-preview-card">
+            <div class="preview-headline">
+              <span>📊 معاينة التوزيع التلقائي على الشهور:</span>
+              <strong class="preview-pill">
+                {{ expenseAmortizationPreview.totalMonths }} {{ expenseAmortizationPreview.totalMonths === 2 ? 'شهران' : 'شهراً' }}
+              </strong>
+            </div>
+            <p class="preview-desc">
+              سيُخصم من الخزينة الآن
+              <strong>{{ Number(expenseAmortizationPreview.totalAmount || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }} {{ form.currency }}</strong>،
+              وسيظهر في مصروفات كل شهر تلقائياً نصيب مقداره
+              <strong class="text-cyan">{{ Number(expenseAmortizationPreview.monthlyShare || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }} {{ form.currency }} / شهر</strong>
+              بداية من شهر <bdi>{{ expenseAmortizationPreview.startMonth }}</bdi> وحتى شهر <bdi>{{ expenseAmortizationPreview.endMonth }}</bdi>.
+            </p>
+          </div>
+          <p v-else class="unscheduled-cycle-hint">
+            يُحتسب كامل المبلغ ضمن مصروفات شهر الدفع ({{ expenseAmortizationPreview.startMonth }})، ويمكن تسجيله أكثر من مرة في نفس الشهر عند الحاجة.
+          </p>
+        </div>
+
         <!-- تنبيه الرصيد غير الكافي ومنع الرصيد السالب -->
         <div v-if="isInsufficientBalance" class="alert-box alert-danger">
           <span class="danger-icon">🚫</span>
@@ -471,6 +562,11 @@ const {
   selectedCategory,
   isFixedCategory,
   isSalaryCategory,
+  isEditingAmortizedInstallment,
+  expenseCycleOptions,
+  expenseAmortizationPreview,
+  onExpenseCycleChanged,
+  onAllocationStartChanged,
   selectedUserSalaryInfo,
   setType,
   onCategoryChanged,

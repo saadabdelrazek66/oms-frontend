@@ -43,6 +43,12 @@
         <div>
           <small>إجمالي المصروفات</small>
           <strong>{{ Number(pnlReport.summary?.total_expense || 0).toLocaleString() }} ج.م</strong>
+          <small
+            v-if="pnlReport.summary?.cash_expense !== undefined && Number(pnlReport.summary.cash_expense) !== Number(pnlReport.summary.total_expense)"
+            class="pnl-subnote"
+          >
+            الخارج نقداً من الخزائن: {{ Number(pnlReport.summary.cash_expense || 0).toLocaleString() }} ج.م
+          </small>
         </div>
       </div>
 
@@ -355,6 +361,13 @@ defineExpose({
   font-size: 20px;
   font-weight: 800;
   color: #ffffff;
+}
+
+.pnl-card .pnl-subnote {
+  margin-top: 4px;
+  font-size: 11px;
+  color: #cbd5e1;
+  opacity: 0.85;
 }
 
 .text-income {

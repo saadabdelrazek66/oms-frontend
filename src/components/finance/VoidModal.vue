@@ -17,10 +17,17 @@
             <strong class="val-mono">{{ transaction.transaction_number }}</strong>
           </div>
           <div class="summary-row">
-            <span class="lbl">المبلغ:</span>
+            <span class="lbl">{{ transaction.is_amortized_installment ? 'أصل المبلغ المدفوع (من الخزينة):' : 'المبلغ:' }}</span>
             <strong class="val-amount" :class="transaction.type === 'income' ? 'text-income' : 'text-expense'">
-              {{ transaction.type === 'income' ? '+' : '-' }}{{ Number(transaction.amount).toLocaleString() }} {{ transaction.currency }}
+              {{ transaction.type === 'income' ? '+' : '-' }}{{ Number(transaction.is_amortized_installment ? (transaction.original_amount ?? transaction.amount) : transaction.amount).toLocaleString() }} {{ transaction.currency }}
             </strong>
+          </div>
+          <div v-if="transaction.is_amortized_installment" class="summary-row">
+            <span class="lbl">تفصيل القسط المعروض:</span>
+            <span class="installment-void-tag">
+              قسط موزع {{ transaction.installment_number }}/{{ transaction.total_installments }}
+              (نصيب الشهر: {{ Number(transaction.amount).toLocaleString() }} {{ transaction.currency }})
+            </span>
           </div>
           <div class="summary-row">
             <span class="lbl">البيان / المستفيد:</span>
@@ -32,9 +39,13 @@
           </div>
         </div>
 
-        <div class="notice-banner">
-          <span class="info-icon">ℹ️</span>
-          <p>
+        <div class="notice-banner" :class="{ 'notice-banner-warn': transaction.is_amortized_installment }">
+          <span class="info-icon">{{ transaction.is_amortized_installment ? '⚠️' : 'ℹ️' }}</span>
+          <p v-if="transaction.is_amortized_installment">
+            هذا الصف يمثل <strong>قسطاً شهرياً موزعاً ({{ transaction.installment_number }}/{{ transaction.total_installments }})</strong> من معاملة مدفوعة بتاريخ <strong>{{ transaction.original_transaction_date }}</strong>.
+            عند الإلغاء، سيتم <strong>إبطال المعاملة الأصلية بالكامل وإلغاء جميع الأقساط الموزعة على الأشهر ({{ transaction.total_installments }} شهراً)</strong> مع رد كامل أصل المبلغ ({{ Number(transaction.original_amount ?? transaction.amount).toLocaleString() }} {{ transaction.currency }}) إلى الخزينة فوراً.
+          </p>
+          <p v-else>
             عند إلغاء هذه العملية، سيتم <strong>عكس أثرها المالي فورياً على رصيد الخزينة</strong> مع الاحتفاظ بالمعاملة في السجلات التدقيقية موثقة باسمك وتاريخ الإلغاء.
           </p>
         </div>
@@ -232,6 +243,21 @@ const submitVoid = async () => {
   font-size: 12px;
   color: #bae6fd;
   line-height: 1.5;
+}
+
+.notice-banner-warn {
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+.notice-banner-warn p {
+  color: #fde68a;
+}
+
+.installment-void-tag {
+  font-size: 12px;
+  font-weight: 700;
+  color: #fbbf24;
 }
 
 .form-group {

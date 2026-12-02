@@ -44,70 +44,101 @@
         </button>
       </div>
 
+      <div class="vault-search-bar">
+        <div class="vault-search-input-wrap">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="11" cy="11" r="8" />
+            <path d="m21 21-4.35-4.35" />
+          </svg>
+          <input
+            v-model="clientSearch"
+            type="text"
+            placeholder="ابحث باسم العميل، رقم الهاتف، الإيميل، أو المنصة..."
+          />
+          <button v-if="clientSearch" type="button" class="vault-search-clear" @click="clientSearch = ''">×</button>
+        </div>
+        <span class="vault-clients-total">إجمالي العملاء: {{ filteredClients.length }}</span>
+      </div>
+
       <div v-if="loadingData" class="state-cell"><span class="spinner"></span> جلب البيانات المشفرة...</div>
-      
+
+      <div v-else-if="filteredClients.length === 0" class="state-cell">
+        لا توجد نتائج مطابقة للبحث "{{ clientSearch }}".
+      </div>
+
       <div v-else class="clients-grid">
-        <!-- كارت العميل -->
-        <div v-for="client in clients" :key="client.id" class="client-vault-card">
+        <!-- كارت العميل المختصر والمنظم -->
+        <div v-for="client in filteredClients" :key="client.id" class="client-vault-card">
           <div class="cv-header">
             <div class="cv-title">
               <ClientAvatar
                 :logo-url="client.logo_url"
                 :name="client.name"
-                size="42"
-                rounded="12px"
+                size="46"
+                rounded="13px"
                 class="cv-avatar"
               />
-              <div><h3>{{ client.name }}</h3><span class="cv-count">{{ client.credentials?.length || 0 }} حسابات مسجلة</span></div>
+              <div>
+                <h3>{{ client.name }}</h3>
+                <span class="cv-count">
+                  {{ client.credentials?.length || 0 }}
+                  {{ (client.credentials?.length || 0) === 1 ? 'حساب مسجل' : 'حسابات مسجلة' }}
+                </span>
+              </div>
             </div>
-            <button class="add-cred-btn" type="button" aria-label="إضافة حساب للعميل" @click="openCredModal(client.id)">+ إضافة حساب</button>
+            <button class="add-cred-btn" type="button" aria-label="إضافة حساب للعميل" @click="openCredModal(client.id)">
+              + إضافة
+            </button>
           </div>
 
-          <div class="cv-body">
-            <div v-if="!client.credentials || client.credentials.length === 0" class="muted text-center mt-2">لا توجد حسابات مسجلة لهذا العميل.</div>
-            
-            <!-- حسابات العميل -->
-            <div v-for="cred in client.credentials" :key="cred.id" class="cred-item">
-              <div class="cred-main">
-                <div class="cred-platform"><strong>{{ cred.platform }}</strong></div>
-                <div class="cred-actions">
-                  <button type="button" @click="openCredModal(client.id, cred)" class="icon-btn edit-icon" title="تعديل" aria-label="تعديل بيانات الحساب">✎</button>
-                  <button type="button" @click="deleteCred(cred.id)" class="icon-btn delete-icon" title="حذف" aria-label="حذف الحساب">🗑️</button>
-                </div>
-              </div>
-              
-              <div class="cred-details">
-                <div class="data-row">
-                  <span class="data-label">المستخدم/الإيميل:</span>
-                  <div class="data-val-group">
-                    <span class="data-val">{{ cred.username }}</span>
-                    <button class="copy-btn" @click="copyToClipboard(cred.username, 'تم نسخ اسم المستخدم')">📋</button>
-                  </div>
-                </div>
-                
-                <div class="data-row">
-                  <span class="data-label">كلمة المرور:</span>
-                  <div class="data-val-group">
-                    <span class="data-val pwd">••••••••</span>
-                    <button class="copy-btn copy-pwd" @click="copyToClipboard(cred.password, 'تم نسخ كلمة المرور السريّة')">نسخ الباسورد 🔐</button>
-                  </div>
-                </div>
-
-                <div v-if="cred.login_url" class="data-row">
-                  <span class="data-label">رابط الدخول:</span>
-                  <a :href="cred.login_url" target="_blank" rel="noopener noreferrer" class="cred-link">فتح الرابط ↗</a>
-                </div>
-
-                <div v-if="cred.two_factor_notes" class="data-row two-factor">
-                  <span class="data-label">2FA/ملاحظات:</span>
-                  <span class="data-val notes">{{ cred.two_factor_notes }}</span>
-                </div>
-              </div>
+          <div class="cv-summary-body" @click="openClientAccountsModal(client.id)">
+            <div v-if="client.phones?.length || client.emails?.length" class="cv-mini-contact">
+              <span v-if="client.phones?.[0]" dir="ltr">📞 {{ client.phones[0] }}</span>
+              <span v-if="client.emails?.[0]" dir="ltr">✉️ {{ client.emails[0] }}</span>
             </div>
+
+            <div v-if="getUniquePlatforms(client).length > 0" class="cv-platforms-preview">
+              <div
+                v-for="plat in getUniquePlatforms(client).slice(0, 6)"
+                :key="plat"
+                class="cv-platform-chip"
+                :title="plat"
+              >
+                <PlatformLogo :name="plat" :size="24" />
+                <span dir="auto">{{ plat }}</span>
+              </div>
+              <span v-if="getUniquePlatforms(client).length > 6" class="cv-more-chip">
+                +{{ getUniquePlatforms(client).length - 6 }} منصات أخرى
+              </span>
+            </div>
+            <div v-else class="cv-empty-summary">
+              لا توجد حسابات مسجلة لهذا العميل بعد.
+            </div>
+          </div>
+
+          <div class="cv-card-footer">
+            <button
+              type="button"
+              class="open-vault-modal-btn"
+              @click="openClientAccountsModal(client.id)"
+            >
+              <span>عرض الحسابات والتفاصيل ({{ client.credentials?.length || 0 }})</span>
+              <span aria-hidden="true">←</span>
+            </button>
           </div>
         </div>
       </div>
     </div>
+
+    <!-- مودال حسابات العميل الكاملة بلوجهات المنصات وتفاصيله الشخصية -->
+    <ClientAccountsModal
+      :client="activeModalClient"
+      @close="closeClientAccountsModal"
+      @add="openCredModal"
+      @edit="openCredModal"
+      @delete="deleteCred"
+      @copy="copyToClipboard"
+    />
 
     <!-- Modal إضافة/تعديل حساب -->
     
@@ -119,26 +150,79 @@
         <span class="eyebrow" style="color: #ffc480;">تشفير البيانات</span>
         <h3>{{ isEditing ? 'تعديل بيانات الحساب' : 'إضافة حساب جديد للعميل' }}</h3>
         
-        <form class="plan-form mt-2" @submit.prevent="saveCredential">
+        <form class="plan-form mt-2" novalidate @submit.prevent="saveCredential">
           <div class="form-group">
-            <label>المنصة (مثال: Facebook, Hostinger)</label>
-            <input v-model="credForm.platform" type="text" required placeholder="اسم المنصة..." />
+            <label>المنصة <span class="req-star">*</span></label>
+            <VaultPlatformSelect
+              v-model="credForm.platform"
+              :platforms="platforms"
+              :creating="creatingPlatform"
+              :invalid="Boolean(credErrors.platform)"
+              @update:modelValue="validateField('platform')"
+              @create-platform="handleCreatePlatform"
+            />
+            <p v-if="credErrors.platform" class="field-error">{{ credErrors.platform }}</p>
           </div>
           <div class="form-group">
             <label>رابط تسجيل الدخول (اختياري)</label>
-            <input v-model="credForm.login_url" type="url" placeholder="https://..." />
+            <input
+              v-model="credForm.login_url"
+              type="url"
+              dir="ltr"
+              style="text-align:left;"
+              placeholder="https://..."
+              :class="{ 'input-invalid': Boolean(credErrors.login_url) }"
+              @blur="validateField('login_url')"
+              @input="credErrors.login_url && validateField('login_url')"
+            />
+            <p v-if="credErrors.login_url" class="field-error">{{ credErrors.login_url }}</p>
           </div>
           <div class="form-group">
-            <label>اسم المستخدم أو الإيميل</label>
-            <input v-model="credForm.username" type="text" required dir="ltr" style="text-align:left;" />
+            <label>اسم المستخدم أو الإيميل <span class="req-star">*</span></label>
+            <input
+              v-model="credForm.username"
+              type="text"
+              dir="ltr"
+              style="text-align:left;"
+              placeholder="example@domain.com أو username"
+              :class="{ 'input-invalid': Boolean(credErrors.username) }"
+              @blur="validateField('username')"
+              @input="credErrors.username && validateField('username')"
+            />
+            <p v-if="credErrors.username" class="field-error">{{ credErrors.username }}</p>
           </div>
           <div class="form-group">
-            <label>كلمة المرور (سيتم تشفيرها بالكامل)</label>
-            <input v-model="credForm.password" type="text" required dir="ltr" style="text-align:left; font-family:monospace;" />
+            <label>كلمة المرور (كلمة المرور الفعلية للحساب — تُحفظ مشفرة) <span class="req-star">*</span></label>
+            <input
+              v-model="credForm.password"
+              type="text"
+              dir="ltr"
+              style="text-align:left; font-family:monospace;"
+              placeholder="أدخل كلمة المرور الحالية كما هي..."
+              :class="{ 'input-invalid': Boolean(credErrors.password), 'input-warning': !credErrors.password && Boolean(passwordSoftWarning) }"
+              @blur="validateField('password')"
+              @input="credErrors.password && validateField('password')"
+            />
+            <p v-if="credErrors.password" class="field-error">{{ credErrors.password }}</p>
+            <p v-else-if="passwordSoftWarning" class="field-warning">{{ passwordSoftWarning }}</p>
           </div>
           <div class="form-group">
-            <label>ملاحظات المصادقة (2FA / أرقام احتياطية)</label>
-            <textarea v-model="credForm.two_factor_notes" rows="2" placeholder="ملاحظات حول طريقة التخطي..."></textarea>
+            <div class="label-with-counter">
+              <label class="mb-0">ملاحظات المصادقة (2FA / أرقام احتياطية)</label>
+              <span class="char-counter" :class="{ 'over-limit': (credForm.two_factor_notes || '').length > 1000 }">
+                {{ (credForm.two_factor_notes || '').length }} / 1000
+              </span>
+            </div>
+            <textarea
+              v-model="credForm.two_factor_notes"
+              rows="2"
+              maxlength="1050"
+              placeholder="ملاحظات حول طريقة التخطي..."
+              :class="{ 'input-invalid': Boolean(credErrors.two_factor_notes) }"
+              @blur="validateField('two_factor_notes')"
+              @input="validateField('two_factor_notes')"
+            ></textarea>
+            <p v-if="credErrors.two_factor_notes" class="field-error">{{ credErrors.two_factor_notes }}</p>
           </div>
           <div class="modal-actions mt-3">
             <button type="button" class="secondary-btn" @click="closeCredModal">إلغاء</button>
@@ -154,10 +238,13 @@
 </template>
 
 <script setup>
-import { nextTick, onMounted, onBeforeUnmount, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import api from '../axios';
 import CryptoJS from 'crypto-js';
 import ClientAvatar from '@/components/ClientAvatar.vue';
+import ClientAccountsModal from '@/components/ClientAccountsModal.vue';
+import PlatformLogo from '@/components/PlatformLogo.vue';
+import VaultPlatformSelect from '@/components/VaultPlatformSelect.vue';
 import alertService from '@/services/alertService';
 
 // إعداد مفتاح التشفير (يجب أن يطابق الباك إند تماماً)
@@ -173,6 +260,10 @@ const savedPin = ref('');
 const wrongPin = ref(false);
 
 const clients = ref([]);
+const clientSearch = ref('');
+const activeClientId = ref(null);
+const platforms = ref([]);
+const creatingPlatform = ref(false);
 const loadingStatus = ref(true);
 const loadingAction = ref(false);
 const loadingData = ref(false);
@@ -183,6 +274,165 @@ const isEditing = ref(false);
 const editId = ref(null);
 const selectedClientId = ref(null);
 const credForm = reactive({ platform: '', login_url: '', username: '', password: '', two_factor_notes: '' });
+const credErrors = reactive({ platform: '', login_url: '', username: '', password: '', two_factor_notes: '' });
+
+const PLATFORM_REGEX = /^[\p{L}\p{N}][\p{L}\p{N}\s._\-/&()+]+$/u;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+const activeModalClient = computed(() => {
+  if (!activeClientId.value) return null;
+  return clients.value.find((c) => Number(c.id) === Number(activeClientId.value)) || null;
+});
+
+const filteredClients = computed(() => {
+  const q = clientSearch.value.trim().toLowerCase();
+  if (!q) return clients.value;
+  return clients.value.filter((client) => {
+    const nameMatch = String(client.name || '').toLowerCase().includes(q);
+    const phoneMatch = Array.isArray(client.phones) && client.phones.some((p) => String(p || '').toLowerCase().includes(q));
+    const emailMatch = Array.isArray(client.emails) && client.emails.some((e) => String(e || '').toLowerCase().includes(q));
+    const credMatch = Array.isArray(client.credentials) && client.credentials.some(
+      (c) => String(c.platform || '').toLowerCase().includes(q) || String(c.username || '').toLowerCase().includes(q),
+    );
+    return nameMatch || phoneMatch || emailMatch || credMatch;
+  });
+});
+
+const getUniquePlatforms = (client) => {
+  const seen = new Set();
+  const list = [];
+  for (const cred of client?.credentials || []) {
+    const raw = String(cred?.platform || '').trim();
+    const key = raw.toLowerCase();
+    if (raw && !seen.has(key)) {
+      seen.add(key);
+      list.push(raw);
+    }
+  }
+  return list;
+};
+
+const openClientAccountsModal = (clientId) => {
+  activeClientId.value = clientId;
+  resetInactivityTimer();
+};
+
+const closeClientAccountsModal = () => {
+  activeClientId.value = null;
+  resetInactivityTimer();
+};
+
+const clearCredErrors = () => {
+  credErrors.platform = '';
+  credErrors.login_url = '';
+  credErrors.username = '';
+  credErrors.password = '';
+  credErrors.two_factor_notes = '';
+};
+
+const passwordSoftWarning = computed(() => {
+  const raw = String(credForm.password || '');
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+
+  if (trimmed.length <= 3) {
+    const unit = trimmed.length === 1 ? 'حرف واحد' : trimmed.length === 2 ? 'حرفين' : '3 أحرف';
+    return `⚠️ تنبيه: كلمة المرور قصيرة جداً (${unit} فقط). هل أنت متأكد أن ده باسورد صحيح؟`;
+  }
+
+  if (raw !== trimmed) {
+    return '⚠️ تنبيه: كلمة المرور تحتوي على مسافة في البداية أو النهاية — تأكد أنها مقصودة.';
+  }
+
+  return '';
+});
+
+const validateField = (field) => {
+  if (field === 'platform') {
+    const val = String(credForm.platform || '').trim().replace(/\s+/g, ' ');
+    if (!val) {
+      credErrors.platform = 'يرجى اختيار أو إدخال اسم المنصة.';
+    } else if (val.length < 2) {
+      credErrors.platform = 'اسم المنصة يجب ألا يقل عن حرفين.';
+    } else if (val.length > 50) {
+      credErrors.platform = 'اسم المنصة يتجاوز الحد الأقصى (50 حرفاً).';
+    } else if (!PLATFORM_REGEX.test(val)) {
+      credErrors.platform = 'اسم المنصة يجب أن يبدأ بحرف أو رقم ولا يحتوي على رموز غير صالحة.';
+    } else {
+      credErrors.platform = '';
+    }
+  } else if (field === 'login_url') {
+    const val = String(credForm.login_url || '').trim();
+    if (!val) {
+      credErrors.login_url = '';
+    } else if (val.length > 500) {
+      credErrors.login_url = 'الرابط طويل جداً (الحد الأقصى 500 حرف).';
+    } else {
+      try {
+        const parsed = new URL(val);
+        const host = parsed.hostname || '';
+        const isHttp = parsed.protocol === 'http:' || parsed.protocol === 'https:';
+        const isValidHost = host.includes('.') || host.toLowerCase() === 'localhost' || /^\d{1,3}(\.\d{1,3}){3}$/.test(host);
+        if (!isHttp || !isValidHost) {
+          credErrors.login_url = 'أدخل رابطاً صالحاً يبدأ بـ http:// أو https:// مثل https://example.com';
+        } else {
+          credErrors.login_url = '';
+        }
+      } catch {
+        credErrors.login_url = 'صيغة رابط تسجيل الدخول غير صالحة (يجب أن يبدأ بـ http:// أو https://).';
+      }
+    }
+  } else if (field === 'username') {
+    const val = String(credForm.username || '').trim();
+    const nonSpaceLen = val.replace(/\s+/g, '').length;
+    if (!val) {
+      credErrors.username = 'اسم المستخدم أو البريد الإلكتروني مطلوب.';
+    } else if (/[\r\n]/.test(val)) {
+      credErrors.username = 'اسم المستخدم لا يمكن أن يحتوي على أسطر جديدة.';
+    } else if (nonSpaceLen < 3) {
+      credErrors.username = 'اسم المستخدم أو الإيميل يجب ألا يقل عن 3 أحرف حقيقية.';
+    } else if (val.length > 255) {
+      credErrors.username = 'اسم المستخدم طويل جداً (الحد الأقصى 255 حرفاً).';
+    } else if (val.includes('@') && !EMAIL_REGEX.test(val)) {
+      credErrors.username = 'صيغة البريد الإلكتروني غير صحيحة (مثال: name@domain.com).';
+    } else {
+      const targetClient = clients.value.find((c) => Number(c.id) === Number(selectedClientId.value));
+      const pNorm = String(credForm.platform || '').trim().replace(/\s+/g, ' ').toLowerCase();
+      const uNorm = val.toLowerCase();
+      const hasDup = (targetClient?.credentials || []).some((item) => {
+        if (isEditing.value && Number(item.id) === Number(editId.value)) return false;
+        return String(item.platform || '').trim().toLowerCase() === pNorm
+          && String(item.username || '').trim().toLowerCase() === uNorm;
+      });
+      credErrors.username = hasDup
+        ? 'هذا الحساب (نفس المنصة ونفس اسم المستخدم) مسجل بالفعل لهذا العميل.'
+        : '';
+    }
+  } else if (field === 'password') {
+    const raw = String(credForm.password || '');
+    if (!raw || raw.trim() === '') {
+      credErrors.password = raw.length > 0
+        ? 'كلمة المرور لا يمكن أن تتكون من مسافات فارغة فقط.'
+        : 'يرجى إدخال كلمة المرور الخاصة بالحساب.';
+    } else if (raw.length > 1000) {
+      credErrors.password = 'كلمة المرور تتجاوز الحد الأقصى المسموح به (1000 حرف).';
+    } else {
+      credErrors.password = '';
+    }
+  } else if (field === 'two_factor_notes') {
+    const val = String(credForm.two_factor_notes || '');
+    if (val.trim().length > 1000) {
+      credErrors.two_factor_notes = 'ملاحظات المصادقة تتجاوز الحد الأقصى المسموح به (1000 حرف).';
+    } else {
+      credErrors.two_factor_notes = '';
+    }
+  }
+};
+
+const validateAllFields = () => {
+  ['platform', 'login_url', 'username', 'password', 'two_factor_notes'].forEach(validateField);
+  return !Object.values(credErrors).some(Boolean);
+};
 
 // --- نظام مراقبة الخمول والقفل التلقائي ---
 let inactivityTimeout = null;
@@ -258,6 +508,7 @@ const submitPin = async () => {
       pinForm.value = '';
       setupActivityListeners(); // تفعيل مراقبة النشاط بعد الفتح
       fetchVaultClients();
+      fetchVaultPlatforms();
     } else {
       await api.post('/vault/setup-pin', { pin: pinForm.value });
       showToast('تم حفظ الرقم السري بنجاح!');
@@ -275,6 +526,36 @@ const submitPin = async () => {
 
 const getVaultConfig = () => {
   return { headers: { 'X-Vault-Pin': savedPin.value } };
+};
+
+const fetchVaultPlatforms = async () => {
+  try {
+    const res = await api.get('/vault/platforms');
+    platforms.value = res.data?.data || [];
+  } catch (error) {
+    console.error('Error fetching vault platforms:', error);
+  }
+};
+
+const handleCreatePlatform = async (name) => {
+  creatingPlatform.value = true;
+  try {
+    const res = await api.post('/vault/platforms', { name }, getVaultConfig());
+    const added = res.data?.data;
+    if (added) {
+      const exists = platforms.value.some((p) => p.name.toLowerCase() === added.name.toLowerCase());
+      if (!exists) {
+        platforms.value.push(added);
+      }
+      credForm.platform = added.name;
+      showToast(res.data?.already_exists ? 'تم اختيار المنصة من القائمة.' : `تمت إضافة "${added.name}" إلى القائمة.`);
+    }
+  } catch (error) {
+    showToast(error.response?.data?.message || 'تعذر إضافة المنصة.');
+  } finally {
+    creatingPlatform.value = false;
+    resetInactivityTimer();
+  }
 };
 
 const fetchVaultClients = async () => {
@@ -296,6 +577,9 @@ const fetchVaultClients = async () => {
 
 const openCredModal = (clientId, cred = null) => {
   selectedClientId.value = clientId;
+  if (platforms.value.length === 0) {
+    fetchVaultPlatforms();
+  }
   if (cred) {
     isEditing.value = true;
     editId.value = cred.id;
@@ -309,34 +593,77 @@ const openCredModal = (clientId, cred = null) => {
     editId.value = null;
     Object.assign(credForm, { platform: '', login_url: '', username: '', password: '', two_factor_notes: '' });
   }
+  clearCredErrors();
   showCredModal.value = true;
   resetInactivityTimer();
 };
 
-const closeCredModal = () => { showCredModal.value = false; resetInactivityTimer(); };
+const closeCredModal = () => {
+  showCredModal.value = false;
+  clearCredErrors();
+  resetInactivityTimer();
+};
 
-watch(showCredModal, async (open) => {
-  document.body.classList.toggle('modal-is-open', open)
-  if (open) {
-    await nextTick()
-    credModalCloseButton.value?.focus({ preventScroll: true })
+watch([showCredModal, activeClientId], async ([credOpen, accountsId]) => {
+  document.body.classList.toggle('modal-is-open', Boolean(credOpen || accountsId));
+  if (credOpen) {
+    await nextTick();
+    credModalCloseButton.value?.focus({ preventScroll: true });
   }
-})
+});
 
 const saveCredential = async () => {
+  if (!validateAllFields()) {
+    const firstMsg = Object.values(credErrors).find(Boolean);
+    showToast(firstMsg || 'يرجى مراجعة الحقول غير الصحيحة.');
+    return;
+  }
+
+  const trimmedPassword = String(credForm.password || '').trim();
+  if (trimmedPassword.length <= 3) {
+    const lenLabel = trimmedPassword.length === 1 ? 'حرف واحد' : trimmedPassword.length === 2 ? 'حرفين' : '3 أحرف';
+    const confirmedShort = await alertService.confirm({
+      title: 'تأكيد كلمة المرور القصيرة',
+      message: `لقد أدخلت كلمة مرور قصيرة جداً (${lenLabel} فقط). هل أنت متأكد أن ده باسورد صحيح بالفعل؟`,
+      type: 'warning',
+      confirmText: 'نعم، الباسورد صحيح واحفظه',
+      cancelText: 'مراجعة وتعديل',
+    });
+    if (!confirmedShort) {
+      return;
+    }
+  }
+
+  const payload = {
+    platform: String(credForm.platform || '').trim().replace(/\s+/g, ' '),
+    login_url: String(credForm.login_url || '').trim() || null,
+    username: String(credForm.username || '').trim(),
+    password: String(credForm.password || ''),
+    two_factor_notes: String(credForm.two_factor_notes || '').trim() || null,
+  };
+
   loadingAction.value = true;
   try {
     if (isEditing.value) {
-      await api.put(`/vault/credentials/${editId.value}`, credForm, getVaultConfig());
+      await api.put(`/vault/credentials/${editId.value}`, payload, getVaultConfig());
       showToast('تم تحديث البيانات بنجاح.');
     } else {
-      await api.post(`/vault/clients/${selectedClientId.value}/credentials`, credForm, getVaultConfig());
+      await api.post(`/vault/clients/${selectedClientId.value}/credentials`, payload, getVaultConfig());
       showToast('تمت إضافة الحساب بنجاح.');
     }
     closeCredModal();
     fetchVaultClients();
+    fetchVaultPlatforms();
   } catch (error) {
-    showToast('حدث خطأ أثناء الحفظ.');
+    const apiErrors = error.response?.data?.errors;
+    if (apiErrors && typeof apiErrors === 'object') {
+      for (const [key, messages] of Object.entries(apiErrors)) {
+        if (key in credErrors && Array.isArray(messages) && messages.length > 0) {
+          credErrors[key] = messages[0];
+        }
+      }
+    }
+    showToast(error.response?.data?.message || 'حدث خطأ أثناء الحفظ.');
   } finally {
     loadingAction.value = false;
     resetInactivityTimer();
@@ -375,8 +702,10 @@ const copyToClipboard = async (text, successMsg) => {
 
 const lockVault = (msg = '') => {
   vaultUnlocked.value = false;
+  activeClientId.value = null;
   savedPin.value = '';
   clients.value = [];
+  clientSearch.value = '';
   removeActivityListeners();
   if (msg) showToast(msg);
 };
@@ -483,29 +812,193 @@ onBeforeUnmount(() => {
 .pin-box { min-height: 58px; padding: 10px 14px; font-size: 30px; letter-spacing: 12px; }
 .unlock-btn { min-height: 50px; font-size: 15px !important; }
 
-/* Vault cards */
-.clients-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); gap: 20px; }
-.client-vault-card { min-width: 0; }
+/* Vault search bar & compact summary cards */
+.vault-search-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 22px;
+}
+
+.vault-search-input-wrap {
+  position: relative;
+  flex: 1;
+  min-width: min(100%, 280px);
+  display: flex;
+  align-items: center;
+  color: #8995c1;
+}
+
+.vault-search-input-wrap svg {
+  position: absolute;
+  right: 14px;
+  pointer-events: none;
+}
+
+.vault-search-input-wrap input {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 42px 10px 38px;
+  border: 1px solid rgba(145, 160, 230, 0.22);
+  border-radius: 12px;
+  background: rgba(15, 22, 61, 0.72);
+  color: #eef0ff;
+  font-family: inherit;
+  font-size: 14px;
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.vault-search-input-wrap input:focus {
+  border-color: #ffc480;
+  box-shadow: 0 0 0 3px rgba(255, 196, 128, 0.08);
+}
+
+.vault-search-clear {
+  position: absolute;
+  left: 10px;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(145, 160, 230, 0.16);
+  color: #dbe2ff;
+  font-size: 16px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+
+.vault-clients-total {
+  font-size: 13px;
+  font-weight: 700;
+  color: #ffc480;
+  background: rgba(255, 196, 128, 0.1);
+  border: 1px solid rgba(255, 196, 128, 0.25);
+  padding: 8px 14px;
+  border-radius: 999px;
+}
+
+.clients-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: 20px;
+}
+
+.client-vault-card {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  transition: border-color 0.2s ease, transform 0.2s ease;
+}
+
+.client-vault-card:hover {
+  border-color: rgba(255, 196, 128, 0.35);
+  transform: translateY(-2px);
+}
+
 .cv-header { gap: 12px; padding: 17px 20px; }
 .cv-title { min-width: 0; }
 .cv-title > div:last-child { min-width: 0; }
 .cv-title h3 { overflow: hidden; font-size: 16px !important; line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
 .cv-count { font-size: 12px !important; line-height: 1.5; }
-.cv-avatar { width: 42px; height: 42px; flex: 0 0 42px; font-size: 14px; }
-.add-cred-btn { min-height: 42px; flex: 0 0 auto; padding: 0 11px; font-size: 13px !important; }
-.cv-body { max-height: 460px; padding: 16px; gap: 13px; }
-.cred-item { padding: 14px; }
-.cred-platform { font-size: 15px !important; line-height: 1.5; }
-.cred-actions { gap: 6px; }
-.icon-btn { width: 40px; height: 40px; display: grid; place-items: center; padding: 0; font-size: 17px; }
-.data-row { align-items: flex-start; gap: 12px; font-size: 13px !important; line-height: 1.6; }
-.data-label { width: 125px; flex: 0 0 125px; color: #8995c1; font-size: 13px !important; }
-.data-val-group { min-width: 0; }
-.data-val { font-size: 13px; }
-.copy-btn { min-height: 38px; padding: 0 9px; font-size: 12px !important; }
-.copy-pwd { min-height: 40px; }
-.notes { font-size: 13px !important; line-height: 1.65; }
-.cred-link { min-height: 36px; display: inline-flex; align-items: center; padding: 0 9px; font-size: 12px !important; }
+.cv-avatar { width: 46px; height: 46px; flex: 0 0 46px; font-size: 14px; }
+.add-cred-btn { min-height: 40px; flex: 0 0 auto; padding: 0 12px; font-size: 13px !important; font-weight: 700; }
+
+.cv-summary-body {
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1;
+  cursor: pointer;
+}
+
+.cv-mini-contact {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font-size: 12px;
+  color: #9ba7d8;
+}
+
+.cv-platforms-preview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cv-platform-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px 5px 6px;
+  border-radius: 10px;
+  background: rgba(6, 11, 37, 0.65);
+  border: 1px solid rgba(145, 160, 230, 0.16);
+  color: #e4e8ff;
+  font-size: 12px;
+  font-weight: 600;
+  max-width: 100%;
+}
+
+.cv-platform-chip span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cv-more-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 11px;
+  border-radius: 10px;
+  background: rgba(255, 196, 128, 0.12);
+  border: 1px dashed rgba(255, 196, 128, 0.38);
+  color: #ffc480;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.cv-empty-summary {
+  padding: 14px;
+  border-radius: 10px;
+  background: rgba(6, 11, 37, 0.35);
+  border: 1px dashed rgba(145, 160, 230, 0.16);
+  color: #818cb9;
+  font-size: 13px;
+  text-align: center;
+}
+
+.cv-card-footer {
+  padding: 12px 20px 18px;
+  border-top: 1px solid rgba(137, 153, 226, 0.1);
+}
+
+.open-vault-modal-btn {
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid rgba(255, 196, 128, 0.32);
+  border-radius: 11px;
+  background: rgba(255, 196, 128, 0.1);
+  color: #ffc480;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.open-vault-modal-btn:hover {
+  background: linear-gradient(110deg, #ffc480, #ffaa42);
+  color: #12183f;
+}
 
 /* Credential modal */
 .modal-overlay { padding: 20px;        inset: 0 !important; z-index: 9999 !important; }
@@ -516,6 +1009,15 @@ onBeforeUnmount(() => {
 .form-group label { margin-bottom: 8px; color: #c7cde8; font-size: 14px !important; line-height: 1.5; }
 .form-group input, .form-group textarea { min-height: 48px; padding: 10px 13px; font-size: 14px !important; line-height: 1.6; }
 .form-group textarea { min-height: 110px; }
+.req-star { color: #ff678b; font-weight: 700; }
+.input-invalid { border-color: rgba(255, 103, 139, 0.85) !important; box-shadow: 0 0 0 3px rgba(255, 103, 139, 0.14) !important; }
+.input-warning { border-color: rgba(255, 196, 128, 0.8) !important; box-shadow: 0 0 0 3px rgba(255, 196, 128, 0.14) !important; }
+.field-error { margin: 6px 0 0; font-size: 12px; color: #ff8fa4; font-weight: 600; line-height: 1.5; }
+.field-warning { margin: 6px 0 0; font-size: 12px; color: #ffc480; font-weight: 600; line-height: 1.5; background: rgba(255, 196, 128, 0.08); border: 1px solid rgba(255, 196, 128, 0.25); border-radius: 7px; padding: 6px 10px; }
+.label-with-counter { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.label-with-counter label { margin-bottom: 0 !important; }
+.char-counter { font-size: 11px; color: #8995c1; font-family: monospace; }
+.char-counter.over-limit { color: #ff8fa4; font-weight: 700; }
 .modal-close { width: 44px; height: 44px; display: grid; place-items: center; padding: 0; font-size: 28px; }
 .modal-actions { gap: 10px; }
 

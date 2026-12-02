@@ -15,6 +15,12 @@
         <div>
           <small>إجمالي المصروفات (المفلترة)</small>
           <strong>{{ Number(transactionsSummary.total_expense || 0).toLocaleString() }} <small>ج.م</small></strong>
+          <small
+            v-if="filters.view_mode !== 'cash' && (filters.start_date || filters.end_date) && Number(transactionsSummary.total_cash_expense || 0) !== Number(transactionsSummary.total_expense || 0)"
+            class="summary-subnote"
+          >
+            الخارج نقداً من الخزائن: {{ Number(transactionsSummary.total_cash_expense || 0).toLocaleString() }} ج.م
+          </small>
         </div>
       </div>
 
@@ -117,6 +123,15 @@
           <button
             type="button"
             class="quick-period-btn"
+            :class="{ active: isCurrentPeriod('next_month') }"
+            @click="setTransactionsPeriod('next_month')"
+            title="معاملات وأقساط الشهر القادم"
+          >
+            الشهر القادم
+          </button>
+          <button
+            type="button"
+            class="quick-period-btn"
             :class="{ active: isCurrentPeriod('last_month') }"
             @click="setTransactionsPeriod('last_month')"
             title="معاملات الشهر السابق"
@@ -132,6 +147,19 @@
           >
             كل الفترات
           </button>
+        </div>
+
+        <!-- نمط احتساب المصروفات عند تفعيل فلتر التاريخ -->
+        <div v-if="filters.start_date || filters.end_date" class="filter-item">
+          <select
+            v-model="filters.view_mode"
+            class="filter-select"
+            title="نمط عرض المصروفات الموزعة"
+            @change="onFilterChange"
+          >
+            <option value="distributed">العرض المحاسبي (موزع شهرياً)</option>
+            <option value="cash">العرض النقدي الفعلي (الخزينة)</option>
+          </select>
         </div>
 
         <!-- زر إعادة التعيين -->
@@ -193,8 +221,11 @@
             <tr
               v-for="(trx, index) in transactions"
               v-else
-              :key="trx.id"
-              :class="{ 'row-voided': trx.status === 'voided' }"
+              :key="trx.row_key || trx.id"
+              :class="{
+                'row-voided': trx.status === 'voided',
+                'row-installment': trx.is_amortized_installment
+              }"
             >
               <td style="text-align: center;">{{ (pagination.current_page - 1) * pagination.per_page + index + 1 }}</td>
               <td>
@@ -205,6 +236,20 @@
               <td>
                 <span class="type-pill" :class="trx.type === 'income' ? 'type-income' : 'type-expense'">
                   {{ trx.type === 'income' ? 'إيراد +' : 'مصروف -' }}
+                </span>
+                <span
+                  v-if="trx.is_amortized_installment"
+                  class="installment-pill"
+                  :title="`قسط رقم ${trx.installment_number} من إجمالي ${trx.total_installments} شهراً — دُفع في ${trx.original_transaction_date}`"
+                >
+                  قسط موزع {{ trx.installment_number }}/{{ trx.total_installments }}
+                </span>
+                <span
+                  v-else-if="trx.is_distributed_expense"
+                  class="distributed-cycle-pill"
+                  :title="`مصروف ${trx.expense_cycle_label || 'موزع'} على ${trx.allocation_months} شهور`"
+                >
+                  موزع ({{ trx.allocation_months }} شهر)
                 </span>
               </td>
               <td>
@@ -218,6 +263,9 @@
                   <strong>{{ trx.entity_display_name || trx.beneficiary_name || 'غير محدد' }}</strong>
                   <small v-if="trx.salary_month" class="badge-sub">راتب: {{ trx.salary_month }}</small>
                   <small v-else-if="trx.revenue_nature_label" class="badge-sub">{{ trx.revenue_nature_label }}</small>
+                  <small v-if="trx.is_amortized_installment" class="installment-origin-sub">
+                    دُفع في {{ trx.original_transaction_date }} • {{ trx.expense_cycle_label || 'دوري' }}
+                  </small>
                 </div>
               </td>
               <td>
@@ -227,7 +275,12 @@
                 </div>
               </td>
               <td class="amount-cell" :class="trx.type === 'income' ? 'text-income' : 'text-expense'">
-                {{ trx.type === 'income' ? '+' : '-' }}{{ Number(trx.amount).toLocaleString() }} <small>{{ trx.currency }}</small>
+                <div>
+                  {{ trx.type === 'income' ? '+' : '-' }}{{ Number(trx.amount).toLocaleString() }} <small>{{ trx.currency }}</small>
+                </div>
+                <small v-if="trx.is_amortized_installment" class="amount-origin-sub">
+                  من أصل {{ Number(trx.original_amount ?? trx.amount).toLocaleString() }} {{ trx.currency }}
+                </small>
               </td>
               <td>
                 <span class="status-pill" :class="trx.status === 'completed' ? 'pill-completed' : 'pill-voided'">
@@ -379,6 +432,7 @@ const filters = reactive({
   account_id: '',
   start_date: getDefaultStartDate(),
   end_date: getDefaultEndDate(),
+  view_mode: 'distributed',
 })
 
 const pagination = reactive({
@@ -391,6 +445,7 @@ const pagination = reactive({
 const transactionsSummary = reactive({
   total_income: '0.00',
   total_expense: '0.00',
+  total_cash_expense: '0.00',
   net_profit: '0.00',
   liquidity: '0.00',
   selected_account_name: null,
@@ -417,6 +472,9 @@ const setTransactionsPeriod = (period) => {
   if (period === 'this_month') {
     filters.start_date = formatLocalDate(new Date(now.getFullYear(), now.getMonth(), 1))
     filters.end_date = formatLocalDate(new Date(now.getFullYear(), now.getMonth() + 1, 0))
+  } else if (period === 'next_month') {
+    filters.start_date = formatLocalDate(new Date(now.getFullYear(), now.getMonth() + 1, 1))
+    filters.end_date = formatLocalDate(new Date(now.getFullYear(), now.getMonth() + 2, 0))
   } else if (period === 'last_month') {
     filters.start_date = formatLocalDate(new Date(now.getFullYear(), now.getMonth() - 1, 1))
     filters.end_date = formatLocalDate(new Date(now.getFullYear(), now.getMonth(), 0))
@@ -431,11 +489,16 @@ const isCurrentPeriod = (period) => {
   const now = new Date()
   const thisMonthStart = formatLocalDate(new Date(now.getFullYear(), now.getMonth(), 1))
   const thisMonthEnd = formatLocalDate(new Date(now.getFullYear(), now.getMonth() + 1, 0))
+  const nextMonthStart = formatLocalDate(new Date(now.getFullYear(), now.getMonth() + 1, 1))
+  const nextMonthEnd = formatLocalDate(new Date(now.getFullYear(), now.getMonth() + 2, 0))
   const lastMonthStart = formatLocalDate(new Date(now.getFullYear(), now.getMonth() - 1, 1))
   const lastMonthEnd = formatLocalDate(new Date(now.getFullYear(), now.getMonth(), 0))
 
   if (period === 'this_month') {
     return filters.start_date === thisMonthStart && filters.end_date === thisMonthEnd
+  }
+  if (period === 'next_month') {
+    return filters.start_date === nextMonthStart && filters.end_date === nextMonthEnd
   }
   if (period === 'last_month') {
     return filters.start_date === lastMonthStart && filters.end_date === lastMonthEnd
@@ -461,6 +524,9 @@ const fetchTransactions = async (page = 1) => {
     if (filters.account_id) params.account_id = filters.account_id
     if (filters.start_date) params.start_date = filters.start_date
     if (filters.end_date) params.end_date = filters.end_date
+    if ((filters.start_date || filters.end_date) && filters.view_mode) {
+      params.view_mode = filters.view_mode
+    }
 
     const res = await api.get('/finance/transactions', { params })
     const data = res.data?.data
@@ -473,6 +539,7 @@ const fetchTransactions = async (page = 1) => {
     if (data?.summary) {
       transactionsSummary.total_income = data.summary.total_income || '0.00'
       transactionsSummary.total_expense = data.summary.total_expense || '0.00'
+      transactionsSummary.total_cash_expense = data.summary.total_cash_expense ?? data.summary.total_expense ?? '0.00'
       transactionsSummary.net_profit = data.summary.net_profit ?? data.summary.net_flow ?? '0.00'
       transactionsSummary.liquidity = data.summary.liquidity || '0.00'
       transactionsSummary.selected_account_name = data.summary.selected_account_name || null
@@ -498,6 +565,7 @@ const resetFilters = () => {
   filters.account_id = ''
   filters.start_date = getDefaultStartDate()
   filters.end_date = getDefaultEndDate()
+  filters.view_mode = 'distributed'
   pagination.current_page = 1
   fetchTransactions(1)
 }
@@ -580,6 +648,13 @@ defineExpose({
   font-size: 20px;
   font-weight: 800;
   color: #ffffff;
+}
+
+.summary-subnote {
+  margin-top: 4px;
+  font-size: 11px;
+  color: #fda4af !important;
+  opacity: 0.9;
 }
 
 .summary-card-item strong small {
@@ -833,6 +908,14 @@ defineExpose({
   text-decoration: none;
 }
 
+.row-installment td {
+  background: rgba(245, 158, 11, 0.035);
+}
+
+.row-installment td:first-child {
+  box-shadow: inset -3px 0 0 rgba(245, 158, 11, 0.65);
+}
+
 .state-cell {
   text-align: center;
   padding: 40px !important;
@@ -890,6 +973,34 @@ defineExpose({
   color: #f43f5e;
 }
 
+.installment-pill {
+  display: inline-block;
+  margin-top: 4px;
+  margin-right: 4px;
+  padding: 2px 8px;
+  border-radius: 20px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: rgba(245, 158, 11, 0.16);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  white-space: nowrap;
+}
+
+.distributed-cycle-pill {
+  display: inline-block;
+  margin-top: 4px;
+  margin-right: 4px;
+  padding: 2px 8px;
+  border-radius: 20px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  white-space: nowrap;
+}
+
 .cat-badge-cell {
   display: inline-flex;
   align-items: center;
@@ -919,6 +1030,21 @@ defineExpose({
   padding: 1px 6px;
   border-radius: 4px;
   margin-top: 3px;
+}
+
+.installment-origin-sub {
+  display: block;
+  font-size: 11px;
+  color: #94a3b8;
+  margin-top: 3px;
+}
+
+.amount-origin-sub {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: #94a3b8;
+  margin-top: 2px;
 }
 
 .account-cell strong {

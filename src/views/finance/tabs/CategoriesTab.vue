@@ -3,25 +3,32 @@
     <div class="accounts-header-strip">
       <div>
         <h3>أقسام وتصنيفات الحسابات</h3>
-        <p>تنظيم وتبويب أبواب المصروفات والإيرادات لسهولة التحليل والتقارير</p>
+        <p>تنظيم وتبويب أبواب المصروفات والإيرادات ودورية الاستحقاق المالي</p>
       </div>
-      <button class="primary-btn" type="button" @click="$emit('add-category', categoryTypeFilter === 'income' ? 'income' : 'expense')">
-        <span>＋</span> إضافة قسم جديد
+      <button
+        class="primary-btn"
+        type="button"
+        @click="$emit('add-category', categoryTypeFilter === 'income' ? 'income' : 'expense')"
+      >
+        <svg class="btn-svg" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+          <path d="M10 4.5v11M4.5 10h11" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+        </svg>
+        <span>إضافة قسم جديد</span>
       </button>
     </div>
 
-    <!-- فلتر تصنيف الأقسام (مصروفات / إيرادات / الكل والبحث السريع) -->
+    <!-- شريط التصفية والبحث -->
     <div class="filter-card categories-filter-bar">
       <div class="categories-filter-content">
-        <!-- أزرار التصفية السريعة بالنوع -->
-        <div class="categories-filter-pills">
+        <div class="categories-filter-pills" role="tablist" aria-label="تصفية الأقسام حسب النوع">
           <button
             type="button"
             class="pill-filter-btn"
             :class="{ active: categoryTypeFilter === 'all' }"
             @click="categoryTypeFilter = 'all'"
           >
-            جميع الأقسام ({{ categories.length }})
+            <span>جميع الأقسام</span>
+            <span class="filter-count">{{ categories.length }}</span>
           </button>
           <button
             type="button"
@@ -29,7 +36,9 @@
             :class="{ active: categoryTypeFilter === 'expense' }"
             @click="categoryTypeFilter = 'expense'"
           >
-            📉 أقسام المصروفات ({{ expenseCategoriesCount }})
+            <span class="type-dot dot-expense"></span>
+            <span>المصروفات</span>
+            <span class="filter-count">{{ expenseCategoriesCount }}</span>
           </button>
           <button
             type="button"
@@ -37,19 +46,25 @@
             :class="{ active: categoryTypeFilter === 'income' }"
             @click="categoryTypeFilter = 'income'"
           >
-            📈 أقسام الإيرادات ({{ incomeCategoriesCount }})
+            <span class="type-dot dot-income"></span>
+            <span>الإيرادات</span>
+            <span class="filter-count">{{ incomeCategoriesCount }}</span>
           </button>
         </div>
 
-        <!-- البحث والفرز السريع -->
         <div class="categories-search-box">
-          <span class="search-icon">🔍</span>
-          <input
-            v-model="categorySearchQuery"
-            type="text"
-            class="filter-input search-input"
-            placeholder="بحث باسم القسم أو الوصف..."
-          />
+          <div class="search-input-wrap">
+            <svg class="search-svg" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <circle cx="9" cy="9" r="5.75" stroke="currentColor" stroke-width="1.6" />
+              <path d="M13.5 13.5L17 17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+            </svg>
+            <input
+              v-model="categorySearchQuery"
+              type="text"
+              class="filter-input search-input"
+              placeholder="ابحث باسم القسم أو الوصف..."
+            />
+          </div>
           <button
             v-if="categorySearchQuery || categoryTypeFilter !== 'all'"
             type="button"
@@ -57,57 +72,151 @@
             title="إعادة ضبط الفلتر"
             @click="resetFilter"
           >
-            ↺ تصفير
+            إعادة ضبط
           </button>
         </div>
       </div>
     </div>
 
-    <!-- شبكة بطاقات الأقسام المفلترة -->
+    <!-- شبكة بطاقات الأقسام -->
     <div v-if="filteredCategories.length > 0" class="categories-grid">
-      <div
+      <article
         v-for="cat in filteredCategories"
         :key="cat.id"
         class="category-card"
-        :style="{ borderTopColor: cat.color || '#38bdf8' }"
       >
-        <div class="cat-card-header">
-          <span class="cat-big-icon">{{ cat.icon || '📁' }}</span>
-          <div class="cat-badges-wrap">
-            <span v-if="cat.type === 'expense' && cat.default_expense_cycle_label" class="cycle-type-pill">
-              📅 {{ cat.default_expense_cycle === 'custom' ? `مخصص (${cat.default_allocation_months} ش)` : cat.default_expense_cycle_label }}
-            </span>
-            <span v-if="cat.cost_type === 'fixed' || cat.slug === 'office_rent'" class="cost-type-pill">مصروف ثابت</span>
-            <span class="type-pill" :class="cat.type === 'income' ? 'type-income' : 'type-expense'">
-              {{ cat.type === 'income' ? 'إيراد' : 'مصروف' }}
-            </span>
+        <!-- الرأس: الأيقونة والاسم ونوع التدفق -->
+        <header class="cat-card-header">
+          <div class="cat-identity">
+            <div
+              class="cat-icon-tile"
+              :style="getIconTileStyle(cat)"
+            >
+              <span>{{ cat.icon || '📁' }}</span>
+            </div>
+            <div class="cat-title-group">
+              <h4 :title="cat.name">{{ cat.name }}</h4>
+              <span v-if="cat.is_system" class="system-subtitle">
+                <svg class="inline-svg" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <rect x="3.5" y="7" width="9" height="6.5" rx="1.5" stroke="currentColor" stroke-width="1.3" />
+                  <path d="M5.5 7V5a2.5 2.5 0 015 0v2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
+                </svg>
+                قسم أساسي بالنظام
+              </span>
+              <span v-else class="system-subtitle custom-subtitle">قسم مخصص</span>
+            </div>
           </div>
-        </div>
 
-        <div class="cat-card-body">
-          <h4>{{ cat.name }}</h4>
-          <p>{{ cat.description || 'لا يوجد وصف مضاف' }}</p>
-          <div v-if="(cat.cost_type === 'fixed' || cat.slug === 'office_rent') && Number(cat.fixed_amount) > 0" class="cat-fixed-amount-box">
-            <span class="fixed-label">المبلغ المحدد:</span>
-            <strong class="fixed-val">{{ formatCurrency(cat.fixed_amount) }}</strong>
-          </div>
-          <small class="trx-count">{{ cat.transactions_count || 0 }} معاملة مسجلة</small>
-        </div>
+          <span class="kind-chip" :class="cat.type === 'income' ? 'kind-income' : 'kind-expense'">
+            <span class="kind-dot"></span>
+            {{ cat.type === 'income' ? 'إيراد' : 'مصروف' }}
+          </span>
+        </header>
 
-        <div class="cat-card-footer">
-          <template v-if="cat.is_system">
-            <span class="system-badge">قسم أساسي للنظام 🔒</span>
-            <button class="edit-btn" @click="$emit('edit-category', cat)" title="تعديل بيانات أو قيمة القسم">تعديل ✏️</button>
+        <!-- الوصف -->
+        <p class="cat-description">
+          {{ cat.description || 'لا يوجد وصف مسجل لهذا القسم.' }}
+        </p>
+
+        <!-- شريط الخصائص المحاسبية (الدورية / الطبيعة / المبلغ الثابت) -->
+        <div class="cat-meta-strip">
+          <template v-if="cat.type === 'expense'">
+            <div class="meta-cell">
+              <span class="meta-label">دورية الصرف</span>
+              <span
+                class="meta-value"
+                :class="{ 'is-distributed': isDistributedCycle(cat) }"
+              >
+                {{ getCompactCycleLabel(cat) }}
+              </span>
+            </div>
+
+            <div class="meta-divider"></div>
+
+            <div class="meta-cell">
+              <span class="meta-label">
+                {{ isFixedCategory(cat) && Number(cat.fixed_amount) > 0 ? 'القيمة الثابتة' : 'طبيعة المصروف' }}
+              </span>
+              <span
+                v-if="isFixedCategory(cat) && Number(cat.fixed_amount) > 0"
+                class="meta-value meta-amount"
+              >
+                {{ formatCurrency(cat.fixed_amount) }}
+              </span>
+              <span v-else-if="isFixedCategory(cat)" class="meta-value meta-fixed">
+                مصروف ثابت
+              </span>
+              <span v-else class="meta-value">
+                متغير حسب الفاتورة
+              </span>
+            </div>
           </template>
-          <div v-else class="custom-actions">
-            <button class="edit-btn" @click="$emit('edit-category', cat)">تعديل</button>
-            <button class="delete-btn" @click="$emit('delete-category', cat)">حذف</button>
-          </div>
+
+          <template v-else>
+            <div class="meta-cell">
+              <span class="meta-label">تصنيف التدفق</span>
+              <span class="meta-value meta-income-val">إيراد تشغيلي</span>
+            </div>
+            <div class="meta-divider"></div>
+            <div class="meta-cell">
+              <span class="meta-label">الاحتساب</span>
+              <span class="meta-value">يُقيد بالكامل عند التحصيل</span>
+            </div>
+          </template>
         </div>
-      </div>
+
+        <!-- التذييل: عدد المعاملات والإجراءات -->
+        <footer class="cat-card-footer">
+          <div class="trx-metric">
+            <svg class="inline-svg" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M3 4.5h10M3 8h10M3 11.5h6" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" />
+            </svg>
+            <span>{{ formatTransactionsCount(cat.transactions_count) }}</span>
+          </div>
+
+          <div class="footer-actions">
+            <button
+              type="button"
+              class="card-action-btn action-edit"
+              title="تعديل إعدادات القسم"
+              @click="$emit('edit-category', cat)"
+            >
+              <svg class="inline-svg" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path
+                  d="M11.4 2.6a1.4 1.4 0 012 2L5.5 12.5 2.5 13.5l1-3L11.4 2.6z"
+                  stroke="currentColor"
+                  stroke-width="1.35"
+                  stroke-linejoin="round"
+                />
+              </svg>
+              <span>تعديل</span>
+            </button>
+
+            <button
+              v-if="!cat.is_system"
+              type="button"
+              class="card-action-btn action-delete"
+              title="حذف القسم"
+              @click="$emit('delete-category', cat)"
+            >
+              <svg class="inline-svg" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path
+                  d="M3.5 4.5h9M6.2 4.5V3.2h3.6v1.3M5 4.5l.6 8.3h4.8l.6-8.3"
+                  stroke="currentColor"
+                  stroke-width="1.3"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+              <span>حذف</span>
+            </button>
+          </div>
+        </footer>
+      </article>
     </div>
+
     <div v-else class="empty-state">
-      لا توجد أقسام مطابقة للفلتر المحدد
+      لا توجد أقسام مطابقة لمعايير البحث أو التصفية المحددة.
     </div>
   </div>
 </template>
@@ -126,6 +235,15 @@ defineEmits(['add-category', 'edit-category', 'delete-category'])
 
 const categoryTypeFilter = ref('all')
 const categorySearchQuery = ref('')
+
+const CYCLE_SHORT_LABELS = {
+  unscheduled: 'متكرر (غير مجدول)',
+  monthly: 'شهري',
+  quarterly: 'ربع سنوي (3 ش)',
+  semi_annual: 'نصف سنوي (6 ش)',
+  annual: 'سنوي (12 ش)',
+  biennial: 'كل سنتين (24 ش)',
+}
 
 const expenseCategoriesCount = computed(() => {
   return props.categories.filter(c => c.type === 'expense').length
@@ -152,8 +270,41 @@ const filteredCategories = computed(() => {
   })
 })
 
+const isFixedCategory = (cat) => {
+  return cat.cost_type === 'fixed' || cat.slug === 'office_rent'
+}
+
+const isDistributedCycle = (cat) => {
+  return Number(cat.default_allocation_months || 1) > 1
+}
+
+const getCompactCycleLabel = (cat) => {
+  const cycle = cat.default_expense_cycle || 'unscheduled'
+  if (cycle === 'custom') {
+    return `موزع (${cat.default_allocation_months || 1} شهر)`
+  }
+  return CYCLE_SHORT_LABELS[cycle] || cat.default_expense_cycle_label || 'متكرر (غير مجدول)'
+}
+
+const getIconTileStyle = (cat) => {
+  const accent = cat.color || (cat.type === 'income' ? '#10b981' : '#38bdf8')
+  return {
+    borderColor: `${accent}38`,
+    backgroundColor: `${accent}14`,
+  }
+}
+
 const formatCurrency = (val) => {
-  return Number(val || 0).toLocaleString() + ' ج.م'
+  return `${Number(val || 0).toLocaleString()} ج.م`
+}
+
+const formatTransactionsCount = (count) => {
+  const n = Number(count || 0)
+  if (n === 0) return 'لا توجد معاملات'
+  if (n === 1) return 'معاملة واحدة'
+  if (n === 2) return 'معاملتان'
+  if (n >= 3 && n <= 10) return `${n} معاملات`
+  return `${n.toLocaleString()} معاملة`
 }
 
 const resetFilter = () => {
@@ -167,7 +318,7 @@ const resetFilter = () => {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 20px;
+  margin-bottom: 18px;
   flex-wrap: wrap;
   gap: 14px;
 }
@@ -175,44 +326,57 @@ const resetFilter = () => {
 .accounts-header-strip h3 {
   margin: 0;
   font-size: 18px;
-  color: #ffffff;
+  font-weight: 700;
+  color: #f8fafc;
 }
 
 .accounts-header-strip p {
-  margin: 2px 0 0;
-  font-size: 12px;
+  margin: 3px 0 0;
+  font-size: 12.5px;
   color: #94a3b8;
 }
 
 .primary-btn {
-  padding: 10px 18px;
+  padding: 9px 16px;
   border-radius: 10px;
-  border: none;
+  border: 1px solid rgba(56, 189, 248, 0.35);
   font-weight: 700;
   cursor: pointer;
   background: linear-gradient(135deg, #38bdf8, #0284c7);
-  color: #0c1236;
+  color: #081229;
   font-size: 13px;
-  transition: all 0.2s ease;
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
 }
 
 .primary-btn:hover {
   transform: translateY(-1px);
-  box-shadow: 0 4px 14px rgba(56, 189, 248, 0.4);
+  box-shadow: 0 6px 18px rgba(14, 165, 233, 0.28);
 }
 
+.btn-svg {
+  width: 15px;
+  height: 15px;
+}
+
+.inline-svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+
+/* شريط التصفية */
 .filter-card {
-  background: rgba(8, 14, 40, 0.5);
-  border: 1px solid rgba(135, 155, 230, 0.15);
-  border-radius: 14px;
+  background: rgba(10, 17, 42, 0.65);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 12px;
 }
 
 .categories-filter-bar {
   margin-bottom: 20px;
-  padding: 14px 18px;
+  padding: 12px 16px;
 }
 
 .categories-filter-content {
@@ -220,7 +384,7 @@ const resetFilter = () => {
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
-  gap: 14px;
+  gap: 12px;
 }
 
 .categories-filter-pills {
@@ -231,265 +395,392 @@ const resetFilter = () => {
 }
 
 .pill-filter-btn {
-  padding: 6px 14px;
-  border-radius: 20px;
-  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-size: 12.5px;
   font-weight: 600;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.16);
   color: #cbd5e1;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: all 0.16s ease;
 }
 
 .pill-filter-btn:hover {
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(30, 41, 59, 0.75);
+  border-color: rgba(148, 163, 184, 0.3);
   color: #ffffff;
 }
 
 .pill-filter-btn.active {
-  background: linear-gradient(135deg, rgba(56, 189, 248, 0.25), rgba(14, 165, 233, 0.35));
-  border-color: #38bdf8;
-  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.5);
+  color: #7dd3fc;
+}
+
+.pill-filter-btn.pill-expense.active {
+  background: rgba(244, 63, 94, 0.13);
+  border-color: rgba(244, 63, 94, 0.45);
+  color: #fda4af;
+}
+
+.pill-filter-btn.pill-income.active {
+  background: rgba(16, 185, 129, 0.13);
+  border-color: rgba(16, 185, 129, 0.45);
+  color: #6ee7b7;
+}
+
+.type-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.dot-expense {
+  background: #fb7185;
+}
+
+.dot-income {
+  background: #34d399;
+}
+
+.filter-count {
+  font-size: 11px;
   font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(148, 163, 184, 0.12);
+  color: #94a3b8;
 }
 
-.categories-filter-pills .pill-expense.active {
-  background: linear-gradient(135deg, rgba(244, 63, 94, 0.22), rgba(225, 29, 72, 0.32));
-  border-color: #f43f5e;
-  color: #fb7185;
-}
-
-.categories-filter-pills .pill-income.active {
-  background: linear-gradient(135deg, rgba(16, 185, 129, 0.22), rgba(5, 150, 105, 0.32));
-  border-color: #10b981;
-  color: #34d399;
+.pill-filter-btn.active .filter-count {
+  background: rgba(255, 255, 255, 0.12);
+  color: inherit;
 }
 
 .categories-search-box {
   display: flex;
   align-items: center;
   gap: 8px;
-  position: relative;
-  min-width: 250px;
+  min-width: 260px;
 }
 
-.search-icon {
-  font-size: 14px;
-  color: #94a3b8;
+.search-input-wrap {
+  position: relative;
+  flex: 1;
+}
+
+.search-svg {
+  position: absolute;
+  right: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 15px;
+  height: 15px;
+  color: #64748b;
+  pointer-events: none;
 }
 
 .filter-input {
-  background: rgba(15, 23, 42, 0.6);
-  border: 1px solid rgba(135, 155, 230, 0.2);
+  width: 100%;
+  background: rgba(15, 23, 42, 0.7);
+  border: 1px solid rgba(148, 163, 184, 0.18);
   border-radius: 8px;
-  padding: 7px 12px;
+  padding: 7px 34px 7px 12px;
   color: #f1f5f9;
-  font-size: 13px;
+  font-size: 12.5px;
   outline: none;
-  transition: all 0.2s;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
 }
 
 .filter-input:focus {
-  border-color: #38bdf8;
-  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.2);
-}
-
-.categories-search-box .search-input {
-  width: 100%;
+  border-color: rgba(56, 189, 248, 0.65);
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.16);
 }
 
 .reset-filter-btn {
-  background: none;
-  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: transparent;
+  border: 1px solid rgba(148, 163, 184, 0.22);
   color: #94a3b8;
   padding: 6px 10px;
-  border-radius: 6px;
+  border-radius: 8px;
   cursor: pointer;
-  font-size: 11px;
+  font-size: 12px;
   white-space: nowrap;
-  transition: all 0.2s;
+  transition: all 0.16s ease;
 }
 
 .reset-filter-btn:hover {
-  color: #ffffff;
-  border-color: #38bdf8;
+  color: #f8fafc;
+  border-color: rgba(148, 163, 184, 0.45);
 }
 
+/* شبكة الكروت */
 .categories-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
   gap: 16px;
 }
 
 .category-card {
-  background: rgba(8, 14, 40, 0.5);
-  border: 1px solid rgba(135, 155, 230, 0.15);
-  border-top: 4px solid;
+  background: linear-gradient(180deg, rgba(13, 21, 52, 0.85) 0%, rgba(9, 15, 38, 0.92) 100%);
+  border: 1px solid rgba(148, 163, 184, 0.14);
   border-radius: 14px;
-  padding: 16px;
+  padding: 16px 18px 14px;
   display: flex;
   flex-direction: column;
   gap: 12px;
+  transition: border-color 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
 }
 
+.category-card:hover {
+  border-color: rgba(148, 163, 184, 0.28);
+  transform: translateY(-2px);
+  box-shadow: 0 10px 26px rgba(2, 6, 23, 0.38);
+}
+
+/* رأس الكارت */
 .cat-card-header {
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: flex-start;
+  gap: 12px;
 }
 
-.cat-big-icon {
-  font-size: 26px;
-}
-
-.cat-badges-wrap {
+.cat-identity {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 11px;
+  min-width: 0;
+  flex: 1;
 }
 
-.cost-type-pill {
-  font-size: 10.5px;
-  padding: 3px 8px;
-  border-radius: 12px;
+.cat-icon-tile {
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  display: grid;
+  place-items: center;
+  font-size: 20px;
+  flex-shrink: 0;
+}
+
+.cat-title-group {
+  min-width: 0;
+  flex: 1;
+}
+
+.cat-title-group h4 {
+  margin: 0;
+  font-size: 14.5px;
   font-weight: 700;
-  background: rgba(168, 85, 247, 0.15);
-  color: #c084fc;
-  border: 1px solid rgba(168, 85, 247, 0.3);
+  color: #f8fafc;
+  line-height: 1.35;
+  word-break: break-word;
 }
 
-.type-pill {
-  padding: 3px 8px;
-  border-radius: 20px;
+.system-subtitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 3px;
+  font-size: 11px;
+  color: #64748b;
+  font-weight: 500;
+}
+
+.custom-subtitle {
+  color: #7dd3fc;
+  opacity: 0.78;
+}
+
+.kind-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 6px;
   font-size: 11px;
   font-weight: 700;
   white-space: nowrap;
+  flex-shrink: 0;
+  border: 1px solid transparent;
 }
 
-.type-income {
-  background: rgba(16, 185, 129, 0.15);
-  color: #10b981;
+.kind-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
 }
 
-.type-expense {
-  background: rgba(244, 63, 94, 0.15);
-  color: #f43f5e;
+.kind-expense {
+  background: rgba(244, 63, 94, 0.1);
+  color: #fb7185;
+  border-color: rgba(244, 63, 94, 0.22);
 }
 
-.cat-card-body h4 {
-  margin: 0 0 4px;
-  font-size: 15px;
-  color: #ffffff;
+.kind-income {
+  background: rgba(16, 185, 129, 0.1);
+  color: #34d399;
+  border-color: rgba(16, 185, 129, 0.22);
 }
 
-.cat-card-body p {
-  margin: 0 0 6px;
-  font-size: 12px;
+/* الوصف */
+.cat-description {
+  margin: 0;
+  font-size: 12.5px;
   color: #94a3b8;
-  line-height: 1.4;
+  line-height: 1.55;
+  flex: 1;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-height: 38px;
 }
 
-.cat-fixed-amount-box {
-  margin-bottom: 6px;
-  display: inline-flex;
+/* شريط الخصائص المحاسبية */
+.cat-meta-strip {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 1px minmax(0, 1fr);
   align-items: center;
-  gap: 6px;
-  background: rgba(56, 189, 248, 0.08);
-  border: 1px solid rgba(56, 189, 248, 0.2);
-  padding: 3px 8px;
-  border-radius: 6px;
-  font-size: 11px;
+  gap: 10px;
+  padding: 9px 12px;
+  background: rgba(15, 23, 42, 0.62);
+  border: 1px solid rgba(148, 163, 184, 0.11);
+  border-radius: 9px;
 }
 
-.cat-fixed-amount-box .fixed-label {
-  color: #94a3b8;
+.meta-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
-.cat-fixed-amount-box .fixed-val {
-  color: #38bdf8;
-  font-weight: 700;
-}
-
-.trx-count {
-  font-size: 11px;
+.meta-label {
+  font-size: 10.5px;
   color: #64748b;
+  font-weight: 500;
 }
 
+.meta-value {
+  font-size: 12px;
+  font-weight: 600;
+  color: #cbd5e1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.meta-value.is-distributed {
+  color: #38bdf8;
+}
+
+.meta-value.meta-amount {
+  color: #f8fafc;
+  font-variant-numeric: tabular-nums;
+}
+
+.meta-value.meta-fixed {
+  color: #c4b5fd;
+}
+
+.meta-value.meta-income-val {
+  color: #6ee7b7;
+}
+
+.meta-divider {
+  width: 1px;
+  height: 24px;
+  background: rgba(148, 163, 184, 0.14);
+}
+
+/* التذييل */
 .cat-card-footer {
-  padding-top: 8px;
-  border-top: 1px solid rgba(135, 155, 230, 0.1);
+  padding-top: 10px;
+  border-top: 1px solid rgba(148, 163, 184, 0.1);
   display: flex;
   justify-content: space-between;
   align-items: center;
-}
-
-.system-badge {
-  font-size: 11px;
-  color: #64748b;
-}
-
-.cat-card-footer .edit-btn {
-  background: none;
-  border: none;
-  cursor: pointer;
-  font-size: 12px;
-  color: #38bdf8;
-  font-weight: 600;
-  padding: 4px 8px;
-  border-radius: 6px;
-  transition: all 0.2s ease;
-}
-
-.cat-card-footer .edit-btn:hover {
-  background: rgba(56, 189, 248, 0.12);
-}
-
-.custom-actions {
-  display: flex;
   gap: 10px;
 }
 
-.custom-actions button {
-  background: none;
-  border: none;
-  cursor: pointer;
+.trx-metric {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: #94a3b8;
+  font-weight: 500;
+}
+
+.trx-metric .inline-svg {
+  color: #64748b;
+}
+
+.footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.card-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  padding: 4px 9px;
   font-size: 12px;
-  padding: 4px 8px;
-  border-radius: 6px;
-  transition: all 0.2s ease;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
-.custom-actions .edit-btn {
-  color: #38bdf8;
+.action-edit {
+  color: #7dd3fc;
 }
 
-.custom-actions .edit-btn:hover {
-  background: rgba(56, 189, 248, 0.12);
+.action-edit:hover {
+  background: rgba(56, 189, 248, 0.1);
+  border-color: rgba(56, 189, 248, 0.22);
+  color: #bae6fd;
 }
 
-.custom-actions .delete-btn {
-  color: #f43f5e;
+.action-delete {
+  color: #fda4af;
 }
 
-.custom-actions .delete-btn:hover {
+.action-delete:hover {
   background: rgba(244, 63, 94, 0.12);
+  border-color: rgba(244, 63, 94, 0.25);
+  color: #fecdd3;
 }
 
 .empty-state {
   text-align: center;
-  padding: 30px;
+  padding: 40px 20px;
   color: #64748b;
   font-size: 13px;
+  background: rgba(10, 17, 42, 0.45);
+  border: 1px dashed rgba(148, 163, 184, 0.18);
+  border-radius: 12px;
 }
 
-.cycle-type-pill {
-  font-size: 10.5px;
-  font-weight: 700;
-  padding: 3px 8px;
-  border-radius: 999px;
-  background: rgba(56, 189, 248, 0.14);
-  color: #7dd3fc;
-  border: 1px solid rgba(56, 189, 248, 0.28);
+@media (max-width: 640px) {
+  .categories-grid {
+    grid-template-columns: 1fr;
+  }
+  .categories-search-box {
+    width: 100%;
+    min-width: 0;
+  }
 }
 </style>

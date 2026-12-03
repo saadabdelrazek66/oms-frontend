@@ -125,6 +125,62 @@
         </div>
         <small class="setting-hint">يحدد ترتيب أيام الأسبوع في التقويم وحساب ساعات الأسبوع</small>
       </div>
+
+      <div class="setting-card">
+        <label class="setting-label">
+          <span>رقم السجل التجاري</span>
+          <span class="badge-tag">اختياري</span>
+        </label>
+        <div class="input-with-icon">
+          <span class="input-icon">🏛️</span>
+          <input
+            v-model="settingsForm.commercial_reg"
+            type="text"
+            maxlength="100"
+            class="form-control"
+            placeholder="مثال: 194820"
+            dir="ltr"
+          />
+        </div>
+        <small class="setting-hint">يظهر تلقائياً في ترويسة عروض الأسعار والفواتير الرسمية</small>
+      </div>
+
+      <div class="setting-card">
+        <label class="setting-label">
+          <span>رقم البطاقة الضريبية</span>
+          <span class="badge-tag">اختياري</span>
+        </label>
+        <div class="input-with-icon">
+          <span class="input-icon">🧾</span>
+          <input
+            v-model="settingsForm.tax_number"
+            type="text"
+            maxlength="100"
+            class="form-control"
+            placeholder="مثال: 724-819-350"
+            dir="ltr"
+          />
+        </div>
+        <small class="setting-hint">يظهر تلقائياً في المستندات الرسمية وعروض الأسعار الـ PDF</small>
+      </div>
+
+      <div class="setting-card full-span">
+        <label class="setting-label">
+          <span>عنوان الشركة الرئيسي</span>
+          <span class="badge-tag">اختياري</span>
+        </label>
+        <div class="input-with-icon">
+          <span class="input-icon">📍</span>
+          <input
+            v-model="settingsForm.company_address"
+            type="text"
+            maxlength="255"
+            class="form-control"
+            placeholder="مثال: مدينة نصر، القاهرة، جمهورية مصر العربية"
+          />
+        </div>
+        <small class="setting-hint">يظهر أسفل شعار الشركة في ترويسة عروض الأسعار والفواتير</small>
+      </div>
     </div>
   </div>
 </template>

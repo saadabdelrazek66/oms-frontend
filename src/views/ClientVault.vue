@@ -16,6 +16,86 @@
         
         <h2>خزنة بيانات العملاء</h2>
         <p v-if="loadingStatus">جارٍ التحقق من حالة الخزنة...</p>
+
+        <!-- وضع إعادة تعيين الـ PIN باستخدام كلمة المرور + كود الاسترداد -->
+        <div v-else-if="showResetPinForm" class="reset-pin-panel">
+          <p class="lock-desc">أدخل كلمة مرور حسابك وأحد أكواد الاسترداد لتعيين رمز PIN جديد</p>
+
+          <div v-if="!recoveryMeta.has_recovery_codes" class="reset-no-codes-alert">
+            لا توجد أكواد استرداد مفعّلة لهذا الحساب حالياً. يرجى فتح الخزنة بالرمز الحالي ثم توليد أكواد استرداد من إعدادات أمان الخزنة.
+          </div>
+
+          <form v-else class="reset-pin-form" novalidate @submit.prevent="submitResetPin">
+            <div class="form-group">
+              <label>كلمة مرور حسابك الحالية <span class="req-star">*</span></label>
+              <input
+                v-model="resetForm.current_password"
+                type="password"
+                autocomplete="current-password"
+                placeholder="أدخل كلمة مرور تسجيل الدخول"
+                :class="{ 'input-invalid': Boolean(resetErrors.current_password) }"
+                @input="resetErrors.current_password = ''"
+              />
+              <p v-if="resetErrors.current_password" class="field-error">{{ resetErrors.current_password }}</p>
+            </div>
+
+            <div class="form-group">
+              <label>كود الاسترداد (يُستخدم لمرة واحدة) <span class="req-star">*</span></label>
+              <input
+                v-model="resetForm.recovery_code"
+                type="text"
+                dir="ltr"
+                style="text-align:left; font-family:monospace; text-transform:uppercase;"
+                placeholder="OCTO-XXXX-XXXX"
+                :class="{ 'input-invalid': Boolean(resetErrors.recovery_code) }"
+                @input="resetErrors.recovery_code = ''"
+              />
+              <p v-if="resetErrors.recovery_code" class="field-error">{{ resetErrors.recovery_code }}</p>
+            </div>
+
+            <div class="dual-fields-row">
+              <div class="form-group">
+                <label>الـ PIN الجديد (4 أرقام) <span class="req-star">*</span></label>
+                <input
+                  v-model="resetForm.new_pin"
+                  type="password"
+                  inputmode="numeric"
+                  maxlength="4"
+                  placeholder="••••"
+                  dir="ltr"
+                  :class="{ 'input-invalid': Boolean(resetErrors.new_pin) }"
+                  @input="resetForm.new_pin = resetForm.new_pin.replace(/[^0-9]/g, ''); resetErrors.new_pin = ''"
+                />
+                <p v-if="resetErrors.new_pin" class="field-error">{{ resetErrors.new_pin }}</p>
+              </div>
+
+              <div class="form-group">
+                <label>تأكيد الـ PIN الجديد <span class="req-star">*</span></label>
+                <input
+                  v-model="resetForm.new_pin_confirmation"
+                  type="password"
+                  inputmode="numeric"
+                  maxlength="4"
+                  placeholder="••••"
+                  dir="ltr"
+                  :class="{ 'input-invalid': Boolean(resetErrors.new_pin_confirmation) }"
+                  @input="resetForm.new_pin_confirmation = resetForm.new_pin_confirmation.replace(/[^0-9]/g, ''); resetErrors.new_pin_confirmation = ''"
+                />
+                <p v-if="resetErrors.new_pin_confirmation" class="field-error">{{ resetErrors.new_pin_confirmation }}</p>
+              </div>
+            </div>
+
+            <button type="submit" class="primary-btn unlock-btn" :disabled="loadingReset">
+              {{ loadingReset ? 'جارٍ التحقق وإعادة التعيين...' : 'تأكيد إعادة تعيين الـ PIN 🔐' }}
+            </button>
+          </form>
+
+          <button type="button" class="forgot-pin-link mt-2" @click="closeResetPinPanel">
+            → العودة لإدخال رمز الـ PIN
+          </button>
+        </div>
+
+        <!-- الوضع القياسي: إدخال أو تعيين الـ PIN -->
         <div v-else>
           <p class="lock-desc">{{ hasPin ? 'أدخل الرقم السري لفتح الخزنة' : 'قم بتعيين رقم سري جديد (4 أرقام) لحماية الخزنة' }}</p>
           
@@ -27,6 +107,15 @@
               {{ loadingAction ? 'جارٍ...' : (hasPin ? 'فتح الخزنة 🔓' : 'تعيين الرمز وحفظ 🔐') }}
             </button>
           </form>
+
+          <button
+            v-if="hasPin"
+            type="button"
+            class="forgot-pin-link"
+            @click="openResetPinPanel"
+          >
+            نسيت رمز الـ PIN؟ إعادة تعيين بكود الاسترداد
+          </button>
         </div>
       </div>
     </div>
@@ -39,9 +128,101 @@
           <h2>خزنة العملاء (Vault)</h2>
           <p>إدارة حسابات السوشيال ميديا والمنصات الخاصة بعملائك بسرية تامة.</p>
         </div>
-        <button class="secondary-btn lock-action-btn" type="button" @click="() => lockVault('تم قفل الخزنة يدوياً')">
-          قفل الخزنة 🔒
+        <div class="topline-actions">
+          <button
+            v-if="totalCredentialsCount > 0"
+            type="button"
+            class="export-all-btn"
+            :disabled="exportingExcel"
+            @click="exportAllClients"
+          >
+            <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+              <polyline points="14 2 14 8 20 8" />
+              <path d="M12 18v-6" />
+              <path d="m9 15 3 3 3-3" />
+            </svg>
+            <span>{{ exportingExcel ? 'جارٍ التجهيز...' : 'تصدير الكل (Excel)' }}</span>
+          </button>
+
+          <button
+            v-if="clientsWithCredentials.length > 0"
+            type="button"
+            class="select-mode-btn"
+            :class="{ active: selectionMode }"
+            @click="toggleSelectionMode"
+          >
+            <span>{{ selectionMode ? 'إلغاء تحديد العملاء' : 'تحديد عملاء للتصدير' }}</span>
+          </button>
+
+          <button
+            type="button"
+            class="security-settings-btn"
+            title="تغيير رمز الـ PIN وأكواد الاسترداد"
+            @click="openSecurityModal('change')"
+          >
+            ⚙️ أمان الـ PIN
+          </button>
+
+          <button class="secondary-btn lock-action-btn" type="button" @click="() => lockVault('تم قفل الخزنة يدوياً')">
+            قفل الخزنة 🔒
+          </button>
+        </div>
+      </div>
+
+      <!-- تنبيه إذا لم يتم توليد أكواد استرداد بعد أو قاربت على النفاد -->
+      <div
+        v-if="!recoveryMeta.has_recovery_codes || recoveryMeta.recovery_codes_remaining <= 2"
+        class="vault-recovery-banner"
+      >
+        <div>
+          <strong>
+            {{
+              !recoveryMeta.has_recovery_codes
+                ? '⚠️ تنبيه أمني: لا توجد أكواد استرداد مفعلة للخزنة حتى الآن!'
+                : `⚠️ متبقي ${recoveryMeta.recovery_codes_remaining} فقط من أكواد استرداد الخزنة.`
+            }}
+          </strong>
+          <span>
+            {{
+              !recoveryMeta.has_recovery_codes
+                ? 'ولّد أكواد الاسترداد الاحتياطية الآن حتى تتمكن من استعادة الـ PIN إذا نسيته مستقبلاً.'
+                : 'يُنصح بتجديد مجموعة أكواد استرداد جديدة وحفظها.'
+            }}
+          </span>
+        </div>
+        <button type="button" class="banner-action-btn" @click="openSecurityModal('recovery')">
+          {{ !recoveryMeta.has_recovery_codes ? 'توليد أكواد الاسترداد الآن' : 'تجديد الأكواد' }}
         </button>
+      </div>
+
+      <!-- شريط التحديد المتعدد لتصدير مجموعة عملاء -->
+      <div v-if="selectionMode" class="selection-toolbar">
+        <div class="selection-summary">
+          <strong>تم تحديد {{ selectedClientIds.length }} عميل</strong>
+          <span>({{ selectedClientsCredsCount }} حساب للتصدير)</span>
+        </div>
+        <div class="selection-actions">
+          <button type="button" class="sel-tool-btn" @click="selectAllFilteredClients">
+            تحديد الكل ({{ filteredExportableClients.length }})
+          </button>
+          <button
+            v-if="selectedClientIds.length > 0"
+            type="button"
+            class="sel-tool-btn"
+            @click="selectedClientIds = []"
+          >
+            مسح التحديد
+          </button>
+          <button
+            type="button"
+            class="sel-export-btn"
+            :disabled="selectedClientIds.length === 0 || exportingExcel"
+            @click="exportSelectedClients"
+          >
+            {{ exportingExcel ? 'جارٍ التصدير...' : `تصدير المحدد (${selectedClientIds.length}) Excel` }}
+          </button>
+        </div>
       </div>
 
       <div class="vault-search-bar">
@@ -68,9 +249,30 @@
 
       <div v-else class="clients-grid">
         <!-- كارت العميل المختصر والمنظم -->
-        <div v-for="client in filteredClients" :key="client.id" class="client-vault-card">
+        <div
+          v-for="client in filteredClients"
+          :key="client.id"
+          class="client-vault-card"
+          :class="{
+            'is-selectable': selectionMode && (client.credentials?.length || 0) > 0,
+            'is-selected': selectionMode && isClientSelected(client.id),
+          }"
+        >
           <div class="cv-header">
             <div class="cv-title">
+              <label
+                v-if="selectionMode"
+                class="card-select-check"
+                :title="(client.credentials?.length || 0) > 0 ? 'تحديد العميل للتصدير' : 'لا توجد حسابات مسجلة لهذا العميل'"
+                @click.stop
+              >
+                <input
+                  type="checkbox"
+                  :checked="isClientSelected(client.id)"
+                  :disabled="(client.credentials?.length || 0) === 0"
+                  @change="toggleClientSelection(client)"
+                />
+              </label>
               <ClientAvatar
                 :logo-url="client.logo_url"
                 :name="client.name"
@@ -91,10 +293,13 @@
             </button>
           </div>
 
-          <div class="cv-summary-body" @click="openClientAccountsModal(client.id)">
-            <div v-if="client.phones?.length || client.emails?.length" class="cv-mini-contact">
-              <span v-if="client.phones?.[0]" dir="ltr">📞 {{ client.phones[0] }}</span>
-              <span v-if="client.emails?.[0]" dir="ltr">✉️ {{ client.emails[0] }}</span>
+          <div
+            class="cv-summary-body"
+            @click="selectionMode && (client.credentials?.length || 0) > 0 ? toggleClientSelection(client) : openClientAccountsModal(client.id)"
+          >
+            <div v-if="extractFirstPhone(client) || extractFirstEmail(client)" class="cv-mini-contact">
+              <span v-if="extractFirstPhone(client)" dir="ltr">📞 {{ extractFirstPhone(client) }}</span>
+              <span v-if="extractFirstEmail(client)" dir="ltr">✉️ {{ extractFirstEmail(client) }}</span>
             </div>
 
             <div v-if="getUniquePlatforms(client).length > 0" class="cv-platforms-preview">
@@ -125,6 +330,21 @@
               <span>عرض الحسابات والتفاصيل ({{ client.credentials?.length || 0 }})</span>
               <span aria-hidden="true">←</span>
             </button>
+            <button
+              v-if="(client.credentials?.length || 0) > 0"
+              type="button"
+              class="export-client-mini-btn"
+              :disabled="exportingExcel"
+              title="تصدير جميع حسابات هذا العميل إلى ملف Excel"
+              @click="exportSingleClient(client)"
+            >
+              <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M12 3v12" />
+                <path d="m7 10 5 5 5-5" />
+                <path d="M5 21h14" />
+              </svg>
+              <span>Excel</span>
+            </button>
           </div>
         </div>
       </div>
@@ -133,18 +353,20 @@
     <!-- مودال حسابات العميل الكاملة بلوجهات المنصات وتفاصيله الشخصية -->
     <ClientAccountsModal
       :client="activeModalClient"
+      :vault-pin="savedPin"
       @close="closeClientAccountsModal"
       @add="openCredModal"
       @edit="openCredModal"
       @delete="deleteCred"
       @copy="copyToClipboard"
+      @exported="resetInactivityTimer"
     />
 
     <!-- Modal إضافة/تعديل حساب -->
     
     <Teleport to="body">
       <div v-if="showCredModal" class="modal-overlay" role="presentation" @click.self="closeCredModal">
-      <div ref="credModalContent" class="modal-content cred-modal" role="dialog" tabindex="-1" @keydown.esc="closeCredModal" style="width: min(450px, 100%) !important;">
+      <div ref="credModalContent" class="modal-content cred-modal" role="dialog" tabindex="-1" @keydown.esc="closeCredModal" style="width: min(540px, 100%) !important;">
         <button ref="credModalCloseButton" class="modal-close" type="button" aria-label="إغلاق النافذة" @click="closeCredModal">×</button>
         <div class="modal-icon" style="background: linear-gradient(145deg, #ffc480, #ffb359); color:#12183f;">🔑</div>
         <span class="eyebrow" style="color: #ffc480;">تشفير البيانات</span>
@@ -158,7 +380,7 @@
               :platforms="platforms"
               :creating="creatingPlatform"
               :invalid="Boolean(credErrors.platform)"
-              @update:modelValue="validateField('platform')"
+              @update:modelValue="onPlatformChange"
               @create-platform="handleCreatePlatform"
             />
             <p v-if="credErrors.platform" class="field-error">{{ credErrors.platform }}</p>
@@ -177,20 +399,83 @@
             />
             <p v-if="credErrors.login_url" class="field-error">{{ credErrors.login_url }}</p>
           </div>
-          <div class="form-group">
-            <label>اسم المستخدم أو الإيميل <span class="req-star">*</span></label>
-            <input
-              v-model="credForm.username"
-              type="text"
-              dir="ltr"
-              style="text-align:left;"
-              placeholder="example@domain.com أو username"
-              :class="{ 'input-invalid': Boolean(credErrors.username) }"
-              @blur="validateField('username')"
-              @input="credErrors.username && validateField('username')"
-            />
-            <p v-if="credErrors.username" class="field-error">{{ credErrors.username }}</p>
+
+          <div class="identity-pair-box">
+            <div class="identity-pair-hint">
+              بيانات الدخول: أدخل <strong>البريد الإلكتروني</strong> أو <strong>اسم المستخدم</strong> (أحدهما مطلوب، والآخر اختياري)
+            </div>
+
+            <div class="form-group">
+              <label>
+                البريد الإلكتروني (الإيميل)
+                <span v-if="!hasUsernameInput" class="req-star">*</span>
+                <span v-else class="opt-tag">(اختياري)</span>
+              </label>
+              <input
+                v-model="credForm.email"
+                type="email"
+                dir="ltr"
+                style="text-align:left;"
+                placeholder="example@domain.com"
+                :class="{ 'input-invalid': Boolean(credErrors.email) }"
+                @blur="validateIdentityPair('email')"
+                @input="onIdentityInput('email')"
+              />
+              <p v-if="credErrors.email" class="field-error">{{ credErrors.email }}</p>
+            </div>
+
+            <div class="form-group mb-0">
+              <label>
+                اسم المستخدم (Username)
+                <span v-if="!hasEmailInput" class="req-star">*</span>
+                <span v-else class="opt-tag">(اختياري)</span>
+              </label>
+              <input
+                v-model="credForm.username"
+                type="text"
+                dir="ltr"
+                style="text-align:left;"
+                placeholder="@username أو account_name"
+                :class="{ 'input-invalid': Boolean(credErrors.username) }"
+                @blur="validateIdentityPair('username')"
+                @input="onIdentityInput('username')"
+              />
+              <p v-if="credErrors.username" class="field-error">{{ credErrors.username }}</p>
+            </div>
           </div>
+
+          <div class="dual-fields-row">
+            <div class="form-group">
+              <label>رقم الهاتف المربوط بالحساب <span class="opt-tag">(اختياري)</span></label>
+              <input
+                v-model="credForm.phone"
+                type="tel"
+                dir="ltr"
+                style="text-align:left;"
+                placeholder="+20 101 234 5678"
+                :class="{ 'input-invalid': Boolean(credErrors.phone) }"
+                @blur="validateField('phone')"
+                @input="credErrors.phone && validateField('phone')"
+              />
+              <p v-if="credErrors.phone" class="field-error">{{ credErrors.phone }}</p>
+            </div>
+
+            <div class="form-group">
+              <label>الإيميل البديل (الاسترداد) <span class="opt-tag">(اختياري)</span></label>
+              <input
+                v-model="credForm.backup_email"
+                type="email"
+                dir="ltr"
+                style="text-align:left;"
+                placeholder="recovery@domain.com"
+                :class="{ 'input-invalid': Boolean(credErrors.backup_email) }"
+                @blur="validateField('backup_email')"
+                @input="credErrors.backup_email && validateField('backup_email')"
+              />
+              <p v-if="credErrors.backup_email" class="field-error">{{ credErrors.backup_email }}</p>
+            </div>
+          </div>
+
           <div class="form-group">
             <label>كلمة المرور (كلمة المرور الفعلية للحساب — تُحفظ مشفرة) <span class="req-star">*</span></label>
             <input
@@ -234,6 +519,24 @@
       </div>
     </div>
     </Teleport>
+    <!-- نافذة إعدادات أمان الـ PIN وتجديد أكواد الاسترداد -->
+    <VaultSecurityModal
+      :show="showSecurityModal"
+      :initial-tab="securityModalTab"
+      :recovery-meta="recoveryMeta"
+      @close="showSecurityModal = false"
+      @pin-changed="onPinChanged"
+      @codes-regenerated="onCodesRegenerated"
+    />
+
+    <!-- نافذة عرض وحفظ أكواد الاسترداد لمرة واحدة -->
+    <VaultRecoveryCodesModal
+      :show="recoveryCodesModal.show"
+      :codes="recoveryCodesModal.codes"
+      :title="recoveryCodesModal.title"
+      :subtitle="recoveryCodesModal.subtitle"
+      @close="recoveryCodesModal.show = false"
+    />
   </section>
 </template>
 
@@ -245,7 +548,11 @@ import ClientAvatar from '@/components/ClientAvatar.vue';
 import ClientAccountsModal from '@/components/ClientAccountsModal.vue';
 import PlatformLogo from '@/components/PlatformLogo.vue';
 import VaultPlatformSelect from '@/components/VaultPlatformSelect.vue';
+import VaultRecoveryCodesModal from '@/components/VaultRecoveryCodesModal.vue';
+import VaultSecurityModal from '@/components/VaultSecurityModal.vue';
 import alertService from '@/services/alertService';
+import { extractContactList, extractFirstEmail, extractFirstPhone } from '@/utils/contactFormat';
+import { downloadVaultExcel, extractBlobApiError } from '@/utils/vaultExport';
 
 // إعداد مفتاح التشفير (يجب أن يطابق الباك إند تماماً)
 const SECRET_KEY = CryptoJS.enc.Utf8.parse('OctoSpaceSecureVaultKey2026!@#$*');
@@ -258,6 +565,34 @@ const vaultUnlocked = ref(false);
 const pinForm = ref('');
 const savedPin = ref('');
 const wrongPin = ref(false);
+const showResetPinForm = ref(false);
+const loadingReset = ref(false);
+const showSecurityModal = ref(false);
+const securityModalTab = ref('change');
+const recoveryMeta = reactive({
+  has_recovery_codes: false,
+  recovery_codes_remaining: 0,
+  vault_pin_updated_at: null,
+  recovery_codes_generated_at: null,
+});
+const recoveryCodesModal = reactive({
+  show: false,
+  codes: [],
+  title: '',
+  subtitle: '',
+});
+const resetForm = reactive({
+  current_password: '',
+  recovery_code: '',
+  new_pin: '',
+  new_pin_confirmation: '',
+});
+const resetErrors = reactive({
+  current_password: '',
+  recovery_code: '',
+  new_pin: '',
+  new_pin_confirmation: '',
+});
 
 const clients = ref([]);
 const clientSearch = ref('');
@@ -267,36 +602,148 @@ const creatingPlatform = ref(false);
 const loadingStatus = ref(true);
 const loadingAction = ref(false);
 const loadingData = ref(false);
+const exportingExcel = ref(false);
+const selectionMode = ref(false);
+const selectedClientIds = ref([]);
 const credModalCloseButton = ref(null);
 
 const showCredModal = ref(false);
 const isEditing = ref(false);
 const editId = ref(null);
 const selectedClientId = ref(null);
-const credForm = reactive({ platform: '', login_url: '', username: '', password: '', two_factor_notes: '' });
-const credErrors = reactive({ platform: '', login_url: '', username: '', password: '', two_factor_notes: '' });
+const credForm = reactive({
+  platform: '',
+  login_url: '',
+  email: '',
+  username: '',
+  backup_email: '',
+  phone: '',
+  password: '',
+  two_factor_notes: '',
+})
+const credErrors = reactive({
+  platform: '',
+  login_url: '',
+  email: '',
+  username: '',
+  backup_email: '',
+  phone: '',
+  password: '',
+  two_factor_notes: '',
+})
 
 const PLATFORM_REGEX = /^[\p{L}\p{N}][\p{L}\p{N}\s._\-/&()+]+$/u;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const PHONE_CHARS_REGEX = /^[+\d][\d\s\-().]*$/;
+
+const hasEmailInput = computed(() => String(credForm.email || '').trim().length > 0);
+const hasUsernameInput = computed(() => String(credForm.username || '').trim().length > 0);
 
 const activeModalClient = computed(() => {
   if (!activeClientId.value) return null;
   return clients.value.find((c) => Number(c.id) === Number(activeClientId.value)) || null;
 });
 
+const clientsWithCredentials = computed(() =>
+  clients.value.filter((c) => (c.credentials?.length || 0) > 0),
+);
+
+const totalCredentialsCount = computed(() =>
+  clients.value.reduce((sum, c) => sum + (c.credentials?.length || 0), 0),
+);
+
 const filteredClients = computed(() => {
   const q = clientSearch.value.trim().toLowerCase();
   if (!q) return clients.value;
   return clients.value.filter((client) => {
     const nameMatch = String(client.name || '').toLowerCase().includes(q);
-    const phoneMatch = Array.isArray(client.phones) && client.phones.some((p) => String(p || '').toLowerCase().includes(q));
-    const emailMatch = Array.isArray(client.emails) && client.emails.some((e) => String(e || '').toLowerCase().includes(q));
+    const phoneMatch = extractContactList(client.phones, ['number', 'phone', 'value']).some((p) => p.toLowerCase().includes(q));
+    const emailMatch = extractContactList(client.emails, ['email', 'address', 'value']).some((e) => e.toLowerCase().includes(q));
     const credMatch = Array.isArray(client.credentials) && client.credentials.some(
-      (c) => String(c.platform || '').toLowerCase().includes(q) || String(c.username || '').toLowerCase().includes(q),
+      (c) => String(c.platform || '').toLowerCase().includes(q)
+        || String(c.email || '').toLowerCase().includes(q)
+        || String(c.username || '').toLowerCase().includes(q)
+        || String(c.backup_email || '').toLowerCase().includes(q)
+        || String(c.phone || '').toLowerCase().includes(q),
     );
     return nameMatch || phoneMatch || emailMatch || credMatch;
   });
 });
+
+const filteredExportableClients = computed(() =>
+  filteredClients.value.filter((c) => (c.credentials?.length || 0) > 0),
+);
+
+const selectedClientsCredsCount = computed(() => {
+  const idSet = new Set(selectedClientIds.value.map(Number));
+  return clients.value
+    .filter((c) => idSet.has(Number(c.id)))
+    .reduce((sum, c) => sum + (c.credentials?.length || 0), 0);
+});
+
+const isClientSelected = (clientId) => selectedClientIds.value.includes(Number(clientId));
+
+const toggleSelectionMode = () => {
+  selectionMode.value = !selectionMode.value;
+  selectedClientIds.value = [];
+  resetInactivityTimer();
+};
+
+const toggleClientSelection = (client) => {
+  if (!client || (client.credentials?.length || 0) === 0) return;
+  const id = Number(client.id);
+  if (selectedClientIds.value.includes(id)) {
+    selectedClientIds.value = selectedClientIds.value.filter((item) => item !== id);
+  } else {
+    selectedClientIds.value = [...selectedClientIds.value, id];
+  }
+  resetInactivityTimer();
+};
+
+const selectAllFilteredClients = () => {
+  selectedClientIds.value = filteredExportableClients.value.map((c) => Number(c.id));
+  resetInactivityTimer();
+};
+
+const runVaultExport = async (payload, successMessage) => {
+  if (exportingExcel.value) return;
+  exportingExcel.value = true;
+  try {
+    await downloadVaultExcel(payload, savedPin.value);
+    showToast(successMessage);
+  } catch (error) {
+    const msg = await extractBlobApiError(error);
+    showToast(msg);
+  } finally {
+    exportingExcel.value = false;
+    resetInactivityTimer();
+  }
+};
+
+const exportAllClients = () =>
+  runVaultExport({ scope: 'all' }, 'تم تصدير جميع حسابات العملاء في ملف Excel بنجاح.');
+
+const exportSingleClient = (client) => {
+  if (!client || (client.credentials?.length || 0) === 0) {
+    showToast('لا توجد حسابات مسجلة لهذا العميل لتصديرها.');
+    return;
+  }
+  runVaultExport(
+    { scope: 'clients', client_ids: [Number(client.id)] },
+    `تم تصدير حسابات العميل (${client.name}) بنجاح.`,
+  );
+};
+
+const exportSelectedClients = () => {
+  if (selectedClientIds.value.length === 0) {
+    showToast('يرجى تحديد عميل واحد على الأقل.');
+    return;
+  }
+  runVaultExport(
+    { scope: 'clients', client_ids: selectedClientIds.value },
+    `تم تصدير حسابات (${selectedClientIds.value.length}) عميل في ملف Excel بنجاح.`,
+  );
+};
 
 const getUniquePlatforms = (client) => {
   const seen = new Set();
@@ -325,7 +772,10 @@ const closeClientAccountsModal = () => {
 const clearCredErrors = () => {
   credErrors.platform = '';
   credErrors.login_url = '';
+  credErrors.email = '';
   credErrors.username = '';
+  credErrors.backup_email = '';
+  credErrors.phone = '';
   credErrors.password = '';
   credErrors.two_factor_notes = '';
 };
@@ -348,6 +798,11 @@ const passwordSoftWarning = computed(() => {
 });
 
 const validateField = (field) => {
+  const emailVal = String(credForm.email || '').trim();
+  const usernameVal = String(credForm.username || '').trim();
+  const targetClient = clients.value.find((c) => Number(c.id) === Number(selectedClientId.value));
+  const pNorm = String(credForm.platform || '').trim().replace(/\s+/g, ' ').toLowerCase();
+
   if (field === 'platform') {
     const val = String(credForm.platform || '').trim().replace(/\s+/g, ' ');
     if (!val) {
@@ -382,31 +837,75 @@ const validateField = (field) => {
         credErrors.login_url = 'صيغة رابط تسجيل الدخول غير صالحة (يجب أن يبدأ بـ http:// أو https://).';
       }
     }
+  } else if (field === 'email') {
+    if (!emailVal) {
+      credErrors.email = !usernameVal
+        ? 'يرجى إدخال البريد الإلكتروني أو اسم المستخدم على الأقل.'
+        : '';
+    } else if (/\s/.test(emailVal) || !EMAIL_REGEX.test(emailVal)) {
+      credErrors.email = 'صيغة البريد الإلكتروني غير صحيحة (مثال: name@domain.com).';
+    } else if (emailVal.length > 255) {
+      credErrors.email = 'البريد الإلكتروني طويل جداً (الحد الأقصى 255 حرفاً).';
+    } else {
+      const eNorm = emailVal.toLowerCase();
+      const hasDup = (targetClient?.credentials || []).some((item) => {
+        if (isEditing.value && Number(item.id) === Number(editId.value)) return false;
+        return String(item.platform || '').trim().toLowerCase() === pNorm
+          && String(item.email || '').trim().toLowerCase() === eNorm;
+      });
+      credErrors.email = hasDup
+        ? 'هذا البريد الإلكتروني مسجل بالفعل على نفس المنصة لهذا العميل.'
+        : '';
+    }
   } else if (field === 'username') {
-    const val = String(credForm.username || '').trim();
-    const nonSpaceLen = val.replace(/\s+/g, '').length;
-    if (!val) {
-      credErrors.username = 'اسم المستخدم أو البريد الإلكتروني مطلوب.';
-    } else if (/[\r\n]/.test(val)) {
+    const nonSpaceLen = usernameVal.replace(/\s+/g, '').length;
+    if (!usernameVal) {
+      credErrors.username = !emailVal
+        ? 'يرجى إدخال اسم المستخدم أو البريد الإلكتروني على الأقل.'
+        : '';
+    } else if (/[\r\n]/.test(usernameVal)) {
       credErrors.username = 'اسم المستخدم لا يمكن أن يحتوي على أسطر جديدة.';
-    } else if (nonSpaceLen < 3) {
-      credErrors.username = 'اسم المستخدم أو الإيميل يجب ألا يقل عن 3 أحرف حقيقية.';
-    } else if (val.length > 255) {
+    } else if (nonSpaceLen < 2) {
+      credErrors.username = 'اسم المستخدم يجب أن يحتوي على حرفين حقيقيين على الأقل.';
+    } else if (usernameVal.length > 255) {
       credErrors.username = 'اسم المستخدم طويل جداً (الحد الأقصى 255 حرفاً).';
-    } else if (val.includes('@') && !EMAIL_REGEX.test(val)) {
+    } else if (usernameVal.includes('@') && !EMAIL_REGEX.test(usernameVal)) {
       credErrors.username = 'صيغة البريد الإلكتروني غير صحيحة (مثال: name@domain.com).';
     } else {
-      const targetClient = clients.value.find((c) => Number(c.id) === Number(selectedClientId.value));
-      const pNorm = String(credForm.platform || '').trim().replace(/\s+/g, ' ').toLowerCase();
-      const uNorm = val.toLowerCase();
+      const uNorm = usernameVal.toLowerCase();
       const hasDup = (targetClient?.credentials || []).some((item) => {
         if (isEditing.value && Number(item.id) === Number(editId.value)) return false;
         return String(item.platform || '').trim().toLowerCase() === pNorm
           && String(item.username || '').trim().toLowerCase() === uNorm;
       });
       credErrors.username = hasDup
-        ? 'هذا الحساب (نفس المنصة ونفس اسم المستخدم) مسجل بالفعل لهذا العميل.'
+        ? 'اسم المستخدم هذا مسجل بالفعل على نفس المنصة لهذا العميل.'
         : '';
+    }
+  } else if (field === 'backup_email') {
+    const val = String(credForm.backup_email || '').trim();
+    if (!val) {
+      credErrors.backup_email = '';
+    } else if (val.length > 255) {
+      credErrors.backup_email = 'الإيميل البديل طويل جداً (الحد الأقصى 255 حرفاً).';
+    } else if (/\s/.test(val) || !EMAIL_REGEX.test(val)) {
+      credErrors.backup_email = 'صيغة الإيميل البديل غير صحيحة (مثال: recovery@domain.com).';
+    } else if (emailVal && val.toLowerCase() === emailVal.toLowerCase()) {
+      credErrors.backup_email = 'الإيميل البديل لا يمكن أن يكون مطابقاً للبريد الإلكتروني الأساسي.';
+    } else {
+      credErrors.backup_email = '';
+    }
+  } else if (field === 'phone') {
+    const val = String(credForm.phone || '').trim().replace(/\s+/g, ' ');
+    const digitsOnly = val.replace(/\D/g, '');
+    if (!val) {
+      credErrors.phone = '';
+    } else if (val.length > 30) {
+      credErrors.phone = 'رقم الهاتف طويل جداً (الحد الأقصى 30 حرفاً).';
+    } else if (!PHONE_CHARS_REGEX.test(val) || digitsOnly.length < 7 || digitsOnly.length > 20) {
+      credErrors.phone = 'رقم الهاتف غير صالح (يجب أن يحتوي على 7 إلى 20 رقماً دون أحرف).';
+    } else {
+      credErrors.phone = '';
     }
   } else if (field === 'password') {
     const raw = String(credForm.password || '');
@@ -429,8 +928,34 @@ const validateField = (field) => {
   }
 };
 
+const validateIdentityPair = (primaryField) => {
+  validateField(primaryField);
+  const sibling = primaryField === 'email' ? 'username' : 'email';
+  if (credErrors[sibling] || !credForm[sibling]) {
+    validateField(sibling);
+  }
+  if (primaryField === 'email' && (credErrors.backup_email || credForm.backup_email)) {
+    validateField('backup_email');
+  }
+};
+
+const onIdentityInput = (field) => {
+  const sibling = field === 'email' ? 'username' : 'email';
+  if (credErrors[field] || credErrors[sibling]) {
+    validateIdentityPair(field);
+  } else if (field === 'email' && (credErrors.backup_email || credForm.backup_email)) {
+    validateField('backup_email');
+  }
+};
+
+const onPlatformChange = () => {
+  validateField('platform');
+  if (credForm.email || credErrors.email) validateField('email');
+  if (credForm.username || credErrors.username) validateField('username');
+};
+
 const validateAllFields = () => {
-  ['platform', 'login_url', 'username', 'password', 'two_factor_notes'].forEach(validateField);
+  ['platform', 'login_url', 'email', 'username', 'backup_email', 'phone', 'password', 'two_factor_notes'].forEach(validateField);
   return !Object.values(credErrors).some(Boolean);
 };
 
@@ -487,11 +1012,111 @@ const checkVaultStatus = async () => {
   if (!isManager.value) return;
   try {
     const res = await api.get('/vault/status');
-    hasPin.value = res.data.has_pin;
+    hasPin.value = Boolean(res.data?.has_pin);
+    recoveryMeta.has_recovery_codes = Boolean(res.data?.has_recovery_codes);
+    recoveryMeta.recovery_codes_remaining = Number(res.data?.recovery_codes_remaining || 0);
+    recoveryMeta.vault_pin_updated_at = res.data?.vault_pin_updated_at || null;
+    recoveryMeta.recovery_codes_generated_at = res.data?.recovery_codes_generated_at || null;
   } catch (error) {
     showToast('خطأ في الاتصال بالخادم.');
   } finally {
     loadingStatus.value = false;
+  }
+};
+
+const clearResetForm = () => {
+  resetForm.current_password = '';
+  resetForm.recovery_code = '';
+  resetForm.new_pin = '';
+  resetForm.new_pin_confirmation = '';
+  resetErrors.current_password = '';
+  resetErrors.recovery_code = '';
+  resetErrors.new_pin = '';
+  resetErrors.new_pin_confirmation = '';
+};
+
+const openResetPinPanel = () => {
+  clearResetForm();
+  showResetPinForm.value = true;
+};
+
+const closeResetPinPanel = () => {
+  clearResetForm();
+  showResetPinForm.value = false;
+};
+
+const openSecurityModal = (tab = 'change') => {
+  securityModalTab.value = tab;
+  showSecurityModal.value = true;
+  resetInactivityTimer();
+};
+
+const onPinChanged = ({ newPin, vault_pin_updated_at }) => {
+  if (newPin) {
+    savedPin.value = newPin;
+  }
+  if (vault_pin_updated_at) {
+    recoveryMeta.vault_pin_updated_at = vault_pin_updated_at;
+  }
+  resetInactivityTimer();
+};
+
+const onCodesRegenerated = ({ codes, remaining, generated_at }) => {
+  recoveryMeta.recovery_codes_remaining = Number(remaining || 0);
+  recoveryMeta.has_recovery_codes = recoveryMeta.recovery_codes_remaining > 0;
+  recoveryMeta.recovery_codes_generated_at = generated_at || recoveryMeta.recovery_codes_generated_at;
+  if (Array.isArray(codes) && codes.length > 0) {
+    recoveryCodesModal.codes = codes;
+    recoveryCodesModal.title = 'أكواد الاسترداد الجديدة جاهزة';
+    recoveryCodesModal.subtitle = 'تم إبطال جميع الأكواد السابقة. احفظ هذه الأكواد الجديدة الآن لأنها لن تُعرض مجدداً.';
+    recoveryCodesModal.show = true;
+  }
+  resetInactivityTimer();
+};
+
+const submitResetPin = async () => {
+  resetErrors.current_password = resetForm.current_password ? '' : 'يرجى إدخال كلمة مرور حسابك الحالية.';
+  resetErrors.recovery_code = resetForm.recovery_code.trim().length >= 6
+    ? ''
+    : 'يرجى إدخال كود الاسترداد بصيغة صحيحة (مثال: OCTO-XXXX-XXXX).';
+  resetErrors.new_pin = /^\d{4}$/.test(resetForm.new_pin)
+    ? ''
+    : 'الـ PIN الجديد يجب أن يتكون من 4 أرقام.';
+  resetErrors.new_pin_confirmation =
+    resetForm.new_pin_confirmation === resetForm.new_pin && resetForm.new_pin_confirmation.length === 4
+      ? ''
+      : 'تأكيد رمز الـ PIN الجديد غير متطابق.';
+
+  if (Object.values(resetErrors).some(Boolean)) {
+    return;
+  }
+
+  loadingReset.value = true;
+  try {
+    const res = await api.post('/vault/reset-pin', {
+      current_password: resetForm.current_password,
+      recovery_code: resetForm.recovery_code.trim().toUpperCase(),
+      new_pin: resetForm.new_pin,
+      new_pin_confirmation: resetForm.new_pin_confirmation,
+    });
+    recoveryMeta.recovery_codes_remaining = Number(res.data?.recovery_codes_remaining ?? 0);
+    recoveryMeta.has_recovery_codes = recoveryMeta.recovery_codes_remaining > 0;
+    recoveryMeta.vault_pin_updated_at = res.data?.vault_pin_updated_at || recoveryMeta.vault_pin_updated_at;
+    showToast(res.data?.message || 'تمت إعادة تعيين رمز الخزنة بنجاح.');
+    closeResetPinPanel();
+    pinForm.value = '';
+  } catch (error) {
+    const apiErrors = error.response?.data?.errors;
+    if (apiErrors && typeof apiErrors === 'object') {
+      for (const [k, msgs] of Object.entries(apiErrors)) {
+        if (k in resetErrors && Array.isArray(msgs) && msgs[0]) {
+          resetErrors[k] = msgs[0];
+        }
+      }
+    }
+    showToast(error.response?.data?.message || 'تعذر إعادة تعيين رمز الخزنة.');
+  } finally {
+    loadingReset.value = false;
   }
 };
 
@@ -502,18 +1127,30 @@ const submitPin = async () => {
 
   try {
     if (hasPin.value) {
-      await api.post('/vault/verify-pin', { pin: pinForm.value });
-      savedPin.value = pinForm.value; 
+      const res = await api.post('/vault/verify-pin', { pin: pinForm.value });
+      savedPin.value = pinForm.value;
       vaultUnlocked.value = true;
       pinForm.value = '';
+      if (typeof res.data?.has_recovery_codes === 'boolean') {
+        recoveryMeta.has_recovery_codes = res.data.has_recovery_codes;
+        recoveryMeta.recovery_codes_remaining = Number(res.data.recovery_codes_remaining || 0);
+      }
       setupActivityListeners(); // تفعيل مراقبة النشاط بعد الفتح
       fetchVaultClients();
       fetchVaultPlatforms();
     } else {
-      await api.post('/vault/setup-pin', { pin: pinForm.value });
+      const res = await api.post('/vault/setup-pin', { pin: pinForm.value });
       showToast('تم حفظ الرقم السري بنجاح!');
       hasPin.value = true;
       pinForm.value = '';
+      recoveryMeta.has_recovery_codes = true;
+      recoveryMeta.recovery_codes_remaining = Number(res.data?.recovery_codes_remaining || 6);
+      if (Array.isArray(res.data?.recovery_codes) && res.data.recovery_codes.length > 0) {
+        recoveryCodesModal.codes = res.data.recovery_codes;
+        recoveryCodesModal.title = 'احفظ أكواد استرداد الخزنة الآن';
+        recoveryCodesModal.subtitle = 'تم إعداد رمز الخزنة بنجاح. احتفظ بهذه الأكواد في مكان آمن لاستخدامها إذا نسيت رمز الـ PIN مستقبلاً.';
+        recoveryCodesModal.show = true;
+      }
     }
   } catch (error) {
     wrongPin.value = true;
@@ -584,14 +1221,28 @@ const openCredModal = (clientId, cred = null) => {
     isEditing.value = true;
     editId.value = cred.id;
     Object.assign(credForm, { 
-      platform: cred.platform, login_url: cred.login_url || '', 
-      username: cred.username, password: cred.password, 
-      two_factor_notes: cred.two_factor_notes || '' 
+      platform: cred.platform,
+      login_url: cred.login_url || '',
+      email: cred.email || '',
+      username: cred.username || '',
+      backup_email: cred.backup_email || '',
+      phone: cred.phone || '',
+      password: cred.password,
+      two_factor_notes: cred.two_factor_notes || '',
     });
   } else {
     isEditing.value = false;
     editId.value = null;
-    Object.assign(credForm, { platform: '', login_url: '', username: '', password: '', two_factor_notes: '' });
+    Object.assign(credForm, {
+      platform: '',
+      login_url: '',
+      email: '',
+      username: '',
+      backup_email: '',
+      phone: '',
+      password: '',
+      two_factor_notes: '',
+    });
   }
   clearCredErrors();
   showCredModal.value = true;
@@ -637,7 +1288,10 @@ const saveCredential = async () => {
   const payload = {
     platform: String(credForm.platform || '').trim().replace(/\s+/g, ' '),
     login_url: String(credForm.login_url || '').trim() || null,
-    username: String(credForm.username || '').trim(),
+    email: String(credForm.email || '').trim() || null,
+    username: String(credForm.username || '').trim() || null,
+    backup_email: String(credForm.backup_email || '').trim() || null,
+    phone: String(credForm.phone || '').trim().replace(/\s+/g, ' ') || null,
     password: String(credForm.password || ''),
     two_factor_notes: String(credForm.two_factor_notes || '').trim() || null,
   };
@@ -703,6 +1357,8 @@ const copyToClipboard = async (text, successMsg) => {
 const lockVault = (msg = '') => {
   vaultUnlocked.value = false;
   activeClientId.value = null;
+  selectionMode.value = false;
+  selectedClientIds.value = [];
   savedPin.value = '';
   clients.value = [];
   clientSearch.value = '';
@@ -811,6 +1467,34 @@ onBeforeUnmount(() => {
 .pin-form { gap: 22px; }
 .pin-box { min-height: 58px; padding: 10px 14px; font-size: 30px; letter-spacing: 12px; }
 .unlock-btn { min-height: 50px; font-size: 15px !important; }
+.forgot-pin-link {
+  background: transparent;
+  border: 0;
+  color: #ffc480;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  margin-top: 14px;
+  padding: 6px 10px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  transition: color 0.15s ease;
+}
+.forgot-pin-link:hover { color: #fde68a; }
+.reset-pin-panel { text-align: right; }
+.reset-pin-panel .lock-desc { text-align: center; margin-bottom: 16px; }
+.reset-pin-form .form-group { margin-bottom: 14px; }
+.reset-no-codes-alert {
+  background: rgba(244, 63, 94, 0.12);
+  border: 1px solid rgba(244, 63, 94, 0.32);
+  color: #fda4af;
+  border-radius: 11px;
+  padding: 13px;
+  font-size: 13px;
+  line-height: 1.6;
+  text-align: center;
+}
 
 /* Vault search bar & compact summary cards */
 .vault-search-bar {
@@ -879,6 +1563,212 @@ onBeforeUnmount(() => {
   border: 1px solid rgba(255, 196, 128, 0.25);
   padding: 8px 14px;
   border-radius: 999px;
+}
+
+.topline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.btn-svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.export-all-btn,
+.select-mode-btn {
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 10px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.14s ease;
+}
+
+.export-all-btn {
+  background: rgba(16, 185, 129, 0.15);
+  border: 1px solid rgba(16, 185, 129, 0.38);
+  color: #34d399;
+}
+
+.export-all-btn:hover:not(:disabled) {
+  background: rgba(16, 185, 129, 0.25);
+  border-color: rgba(16, 185, 129, 0.6);
+  transform: translateY(-1px);
+}
+
+.export-all-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.select-mode-btn {
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.32);
+  color: #38bdf8;
+}
+
+.select-mode-btn:hover,
+.select-mode-btn.active {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: rgba(56, 189, 248, 0.55);
+}
+
+.security-settings-btn {
+  min-height: 44px;
+  padding: 0 15px;
+  border-radius: 10px;
+  background: rgba(255, 196, 128, 0.12);
+  border: 1px solid rgba(255, 196, 128, 0.34);
+  color: #ffc480;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.security-settings-btn:hover {
+  background: rgba(255, 196, 128, 0.22);
+  border-color: rgba(255, 196, 128, 0.56);
+}
+
+.vault-recovery-banner {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 18px;
+  margin-bottom: 18px;
+  border-radius: 14px;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.38);
+  color: #fde68a;
+}
+
+.vault-recovery-banner strong {
+  display: block;
+  font-size: 13.5px;
+  margin-bottom: 2px;
+}
+
+.vault-recovery-banner span {
+  font-size: 12px;
+  color: #fcd34d;
+  opacity: 0.92;
+}
+
+.banner-action-btn {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 196, 128, 0.5);
+  background: linear-gradient(110deg, #ffc480, #ffaa42);
+  color: #12183f;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.selection-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 18px;
+  margin-bottom: 18px;
+  border-radius: 14px;
+  background: rgba(14, 28, 66, 0.92);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  box-shadow: 0 10px 26px rgba(2, 6, 23, 0.3);
+}
+
+.selection-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  color: #f8fafc;
+}
+
+.selection-summary span {
+  font-size: 12.5px;
+  color: #94a3b8;
+}
+
+.selection-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.sel-tool-btn,
+.sel-export-btn {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 9px;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sel-tool-btn {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  color: #e2e8f0;
+}
+
+.sel-tool-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.sel-export-btn {
+  background: linear-gradient(135deg, #10b981, #059669);
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  color: #ffffff;
+  font-weight: 800;
+}
+
+.sel-export-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.card-select-check {
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.card-select-check input {
+  width: 18px;
+  height: 18px;
+  accent-color: #10b981;
+  cursor: pointer;
+}
+
+.client-vault-card.is-selectable {
+  cursor: pointer;
+}
+
+.client-vault-card.is-selected {
+  border-color: rgba(16, 185, 129, 0.65) !important;
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.2);
 }
 
 .clients-grid {
@@ -975,10 +1865,14 @@ onBeforeUnmount(() => {
 .cv-card-footer {
   padding: 12px 20px 18px;
   border-top: 1px solid rgba(137, 153, 226, 0.1);
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .open-vault-modal-btn {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   min-height: 44px;
   border: 1px solid rgba(255, 196, 128, 0.32);
   border-radius: 11px;
@@ -993,6 +1887,34 @@ onBeforeUnmount(() => {
   justify-content: center;
   gap: 8px;
   transition: background 0.16s ease, color 0.16s ease;
+}
+
+.export-client-mini-btn {
+  min-height: 44px;
+  padding: 0 13px;
+  border-radius: 11px;
+  border: 1px solid rgba(16, 185, 129, 0.36);
+  background: rgba(16, 185, 129, 0.12);
+  color: #34d399;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.export-client-mini-btn:hover:not(:disabled) {
+  background: rgba(16, 185, 129, 0.24);
+  border-color: rgba(16, 185, 129, 0.6);
+}
+
+.export-client-mini-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
 }
 
 .open-vault-modal-btn:hover {
@@ -1010,6 +1932,27 @@ onBeforeUnmount(() => {
 .form-group input, .form-group textarea { min-height: 48px; padding: 10px 13px; font-size: 14px !important; line-height: 1.6; }
 .form-group textarea { min-height: 110px; }
 .req-star { color: #ff678b; font-weight: 700; }
+.opt-tag { color: #8995c1; font-size: 11.5px; font-weight: 600; margin-right: 4px; }
+.identity-pair-box {
+  background: rgba(8, 13, 36, 0.55);
+  border: 1px solid rgba(135, 155, 230, 0.18);
+  border-radius: 12px;
+  padding: 12px 14px 14px;
+  margin-bottom: 18px;
+}
+.identity-pair-hint {
+  font-size: 12px;
+  color: #cbd5e1;
+  margin-bottom: 12px;
+  line-height: 1.5;
+}
+.identity-pair-hint strong { color: #ffc480; }
+.dual-fields-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.mb-0 { margin-bottom: 0 !important; }
 .input-invalid { border-color: rgba(255, 103, 139, 0.85) !important; box-shadow: 0 0 0 3px rgba(255, 103, 139, 0.14) !important; }
 .input-warning { border-color: rgba(255, 196, 128, 0.8) !important; box-shadow: 0 0 0 3px rgba(255, 196, 128, 0.14) !important; }
 .field-error { margin: 6px 0 0; font-size: 12px; color: #ff8fa4; font-weight: 600; line-height: 1.5; }
@@ -1041,6 +1984,7 @@ onBeforeUnmount(() => {
   .modal-content { max-height: calc(100dvh - 24px); padding: 25px 18px 20px; border-radius: 16px; }
   .modal-actions { flex-direction: column-reverse; }
   .modal-actions .primary-btn, .modal-actions .secondary-btn { width: 100%; }
+  .dual-fields-row { grid-template-columns: 1fr; gap: 0; }
   .flex-upload-group { align-items: stretch; flex-direction: column; }
 }
 

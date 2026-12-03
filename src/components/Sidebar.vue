@@ -211,7 +211,7 @@
         </template>
 
         <!-- ================= 3.5 مجموعة المالية والاشتراكات ================= -->
-        <template v-if="canAny(['finance.view', 'subscriptions.view'])">
+        <template v-if="canAny(['finance.view', 'subscriptions.view', 'pricing.view', 'quotations.view'])">
           <div class="nav-divider"></div>
           <div class="nav-group">
             <div class="nav-group-header">
@@ -230,6 +230,17 @@
                 </span>
                 <span class="nav-label">الخزينة والحسابات</span>
                 <em class="nav-shortcut">F</em>
+              </router-link>
+
+              <router-link v-if="canAny(['pricing.view', 'quotations.view'])" class="nav-item" to="/pricing">
+                <span class="nav-icon-box">
+                  <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path>
+                    <line x1="7" y1="7" x2="7.01" y2="7"></line>
+                  </svg>
+                </span>
+                <span class="nav-label">التسعير وعروض الأسعار</span>
+                <em class="nav-shortcut">Q</em>
               </router-link>
 
               <router-link v-if="can('subscriptions.view')" class="nav-item" to="/subscriptions">

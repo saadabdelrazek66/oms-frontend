@@ -391,6 +391,7 @@ import { ref, computed, onMounted } from 'vue';
 import api from '../axios';
 import alertService from '../services/alertService';
 import AppPagination from '@/components/ui/AppPagination.vue';
+import { extractContactList } from '@/utils/contactFormat';
 
 // التصنيفات المدعومة
 const categories = [
@@ -599,15 +600,7 @@ const getItemSubtitle = (item) => {
 
 const formatContactField = (val) => {
   if (!val) return '';
-  if (Array.isArray(val)) return val.join('، ');
-  if (typeof val === 'object') {
-    try {
-      return Object.values(val).join('، ');
-    } catch (e) {
-      return String(val);
-    }
-  }
-  return String(val);
+  return extractContactList(val).join('، ');
 };
 
 const formatDate = (dateStr) => {

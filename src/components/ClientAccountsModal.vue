@@ -63,9 +63,27 @@
             </div>
           </div>
 
-          <button type="button" class="cam-add-btn" @click="$emit('add', client.id)">
-            <span>+ إضافة حساب جديد</span>
-          </button>
+          <div class="cam-header-actions">
+            <button
+              v-if="credentialsList.length > 0"
+              type="button"
+              class="cam-export-all-btn"
+              :disabled="exporting"
+              title="تصدير جميع حسابات هذا العميل في ملف Excel"
+              @click="exportAllClientCredentials"
+            >
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M12 3v12" />
+                <path d="m7 10 5 5 5-5" />
+                <path d="M5 21h14" />
+              </svg>
+              <span>{{ exporting ? 'جارٍ التصدير...' : 'تصدير الكل (Excel)' }}</span>
+            </button>
+
+            <button type="button" class="cam-add-btn" @click="$emit('add', client.id)">
+              <span>+ إضافة حساب جديد</span>
+            </button>
+          </div>
         </div>
 
         <!-- Search & Filter Bar inside Client Modal -->
@@ -90,9 +108,47 @@
               ×
             </button>
           </div>
-          <span class="cam-results-hint">
-            عرض {{ filteredCredentials.length }} من {{ credentialsList.length }}
+          <div class="cam-toolbar-meta">
+            <span class="cam-results-hint">
+              عرض {{ filteredCredentials.length }} من {{ credentialsList.length }}
+            </span>
+            <button
+              type="button"
+              class="cam-select-toggle"
+              :class="{ active: selectAccountsMode }"
+              @click="toggleSelectAccountsMode"
+            >
+              {{ selectAccountsMode ? 'إلغاء التحديد' : 'تحديد حسابات للتصدير' }}
+            </button>
+          </div>
+        </div>
+
+        <!-- Bar for exporting hand-picked accounts -->
+        <div v-if="selectAccountsMode && credentialsList.length > 0" class="cam-selection-bar">
+          <span class="cam-sel-count">
+            تم تحديد <strong>{{ selectedCredIds.length }}</strong> من {{ credentialsList.length }} حساب
           </span>
+          <div class="cam-sel-actions">
+            <button type="button" class="cam-sel-tool" @click="selectAllFilteredCreds">
+              تحديد الكل ({{ filteredCredentials.length }})
+            </button>
+            <button
+              v-if="selectedCredIds.length > 0"
+              type="button"
+              class="cam-sel-tool"
+              @click="selectedCredIds = []"
+            >
+              مسح
+            </button>
+            <button
+              type="button"
+              class="cam-sel-export"
+              :disabled="selectedCredIds.length === 0 || exporting"
+              @click="exportSelectedCredentials"
+            >
+              {{ exporting ? 'جارٍ التصدير...' : `تصدير المحددة (${selectedCredIds.length}) Excel` }}
+            </button>
+          </div>
         </div>
 
         <!-- Body: Accounts Grid -->
@@ -112,9 +168,28 @@
           </div>
 
           <div v-else class="cam-accounts-grid">
-            <article v-for="cred in filteredCredentials" :key="cred.id" class="cam-cred-card">
+            <article
+              v-for="cred in filteredCredentials"
+              :key="cred.id"
+              class="cam-cred-card"
+              :class="{
+                'is-selectable': selectAccountsMode,
+                'is-selected': selectAccountsMode && isCredSelected(cred.id),
+              }"
+            >
               <div class="cam-cred-top">
                 <div class="cam-cred-brand">
+                  <label
+                    v-if="selectAccountsMode"
+                    class="cam-cred-checkbox"
+                    title="تحديد الحساب للتصدير"
+                  >
+                    <input
+                      type="checkbox"
+                      :checked="isCredSelected(cred.id)"
+                      @change="toggleCredSelection(cred.id)"
+                    />
+                  </label>
                   <PlatformLogo :name="cred.platform" :size="40" />
                   <div class="cam-cred-heading">
                     <h4 dir="auto">{{ cred.platform }}</h4>
@@ -153,14 +228,56 @@
               </div>
 
               <div class="cam-cred-fields">
-                <div class="cam-field-row">
-                  <span class="cam-field-label">المستخدم / الإيميل</span>
+                <div v-if="cred.email" class="cam-field-row">
+                  <span class="cam-field-label">البريد الإلكتروني</span>
+                  <div class="cam-field-val-wrap">
+                    <span class="cam-field-val" dir="ltr" :title="cred.email">{{ cred.email }}</span>
+                    <button
+                      type="button"
+                      class="cam-copy-btn"
+                      @click="$emit('copy', cred.email, 'تم نسخ البريد الإلكتروني')"
+                    >
+                      نسخ
+                    </button>
+                  </div>
+                </div>
+
+                <div v-if="cred.username" class="cam-field-row">
+                  <span class="cam-field-label">اسم المستخدم</span>
                   <div class="cam-field-val-wrap">
                     <span class="cam-field-val" dir="ltr" :title="cred.username">{{ cred.username }}</span>
                     <button
                       type="button"
                       class="cam-copy-btn"
                       @click="$emit('copy', cred.username, 'تم نسخ اسم المستخدم')"
+                    >
+                      نسخ
+                    </button>
+                  </div>
+                </div>
+
+                <div v-if="cred.phone" class="cam-field-row">
+                  <span class="cam-field-label">الهاتف المربوط</span>
+                  <div class="cam-field-val-wrap">
+                    <span class="cam-field-val" dir="ltr" :title="cred.phone">{{ cred.phone }}</span>
+                    <button
+                      type="button"
+                      class="cam-copy-btn"
+                      @click="$emit('copy', cred.phone, 'تم نسخ رقم الهاتف المربوط')"
+                    >
+                      نسخ
+                    </button>
+                  </div>
+                </div>
+
+                <div v-if="cred.backup_email" class="cam-field-row">
+                  <span class="cam-field-label">الإيميل البديل</span>
+                  <div class="cam-field-val-wrap">
+                    <span class="cam-field-val" dir="ltr" :title="cred.backup_email">{{ cred.backup_email }}</span>
+                    <button
+                      type="button"
+                      class="cam-copy-btn"
+                      @click="$emit('copy', cred.backup_email, 'تم نسخ الإيميل البديل')"
                     >
                       نسخ
                     </button>
@@ -208,30 +325,38 @@
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import ClientAvatar from '@/components/ClientAvatar.vue'
 import PlatformLogo from '@/components/PlatformLogo.vue'
+import alertService from '@/services/alertService'
+import { extractContactList } from '@/utils/contactFormat'
+import { downloadVaultExcel, extractBlobApiError } from '@/utils/vaultExport'
 
 const props = defineProps({
   client: {
     type: Object,
     default: null,
   },
+  vaultPin: {
+    type: String,
+    default: '',
+  },
 })
 
-defineEmits(['close', 'add', 'edit', 'delete', 'copy'])
+const emit = defineEmits(['close', 'add', 'edit', 'delete', 'copy', 'exported'])
 
 const dialogRef = ref(null)
 const accountSearch = ref('')
 const revealedIds = reactive({})
+const selectAccountsMode = ref(false)
+const selectedCredIds = ref([])
+const exporting = ref(false)
 
 const credentialsList = computed(() => props.client?.credentials || [])
 
 const clientPhones = computed(() => {
-  const raw = props.client?.phones
-  return Array.isArray(raw) ? raw.filter((v) => String(v || '').trim() !== '') : []
+  return extractContactList(props.client?.phones, ['number', 'phone', 'value'])
 })
 
 const clientEmails = computed(() => {
-  const raw = props.client?.emails
-  return Array.isArray(raw) ? raw.filter((v) => String(v || '').trim() !== '') : []
+  return extractContactList(props.client?.emails, ['email', 'address', 'value'])
 })
 
 const filteredCredentials = computed(() => {
@@ -240,7 +365,10 @@ const filteredCredentials = computed(() => {
   return credentialsList.value.filter((cred) => {
     return (
       String(cred.platform || '').toLowerCase().includes(q) ||
+      String(cred.email || '').toLowerCase().includes(q) ||
       String(cred.username || '').toLowerCase().includes(q) ||
+      String(cred.backup_email || '').toLowerCase().includes(q) ||
+      String(cred.phone || '').toLowerCase().includes(q) ||
       String(cred.two_factor_notes || '').toLowerCase().includes(q)
     )
   })
@@ -251,10 +379,67 @@ const toggleReveal = (id) => {
   revealedIds[id] = !revealedIds[id]
 }
 
+const isCredSelected = (id) => selectedCredIds.value.includes(Number(id))
+
+const toggleSelectAccountsMode = () => {
+  selectAccountsMode.value = !selectAccountsMode.value
+  selectedCredIds.value = []
+}
+
+const toggleCredSelection = (credId) => {
+  const id = Number(credId)
+  if (selectedCredIds.value.includes(id)) {
+    selectedCredIds.value = selectedCredIds.value.filter((item) => item !== id)
+  } else {
+    selectedCredIds.value = [...selectedCredIds.value, id]
+  }
+}
+
+const selectAllFilteredCreds = () => {
+  selectedCredIds.value = filteredCredentials.value.map((c) => Number(c.id))
+}
+
+const executeModalExport = async (payload, successMsg) => {
+  if (exporting.value || !props.client) return
+  exporting.value = true
+  try {
+    await downloadVaultExcel(payload, props.vaultPin)
+    alertService.smartToast(successMsg)
+    emit('exported')
+  } catch (err) {
+    const msg = await extractBlobApiError(err)
+    alertService.smartToast(msg)
+  } finally {
+    exporting.value = false
+  }
+}
+
+const exportAllClientCredentials = () => {
+  if (!props.client || credentialsList.value.length === 0) return
+  executeModalExport(
+    { scope: 'clients', client_ids: [Number(props.client.id)] },
+    `تم تصدير جميع حسابات العميل (${props.client.name}) بنجاح.`,
+  )
+}
+
+const exportSelectedCredentials = () => {
+  if (!props.client || selectedCredIds.value.length === 0) return
+  executeModalExport(
+    {
+      scope: 'credentials',
+      client_id: Number(props.client.id),
+      credential_ids: selectedCredIds.value,
+    },
+    `تم تصدير (${selectedCredIds.value.length}) حساب محدد للعميل (${props.client.name}) بنجاح.`,
+  )
+}
+
 watch(
   () => props.client?.id,
   async (newId) => {
     accountSearch.value = ''
+    selectAccountsMode.value = false
+    selectedCredIds.value = []
     Object.keys(revealedIds).forEach((k) => delete revealedIds[k])
     if (newId) {
       await nextTick()
@@ -415,9 +600,146 @@ watch(
   transition: transform 0.16s ease, filter 0.16s ease;
 }
 
+.cam-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cam-export-all-btn {
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(16, 185, 129, 0.38);
+  background: rgba(16, 185, 129, 0.14);
+  color: #34d399;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.cam-export-all-btn:hover:not(:disabled) {
+  background: rgba(16, 185, 129, 0.24);
+  border-color: rgba(16, 185, 129, 0.6);
+}
+
+.cam-export-all-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
 .cam-add-btn:hover {
   transform: translateY(-1px);
   filter: brightness(1.06);
+}
+
+.cam-toolbar-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cam-select-toggle {
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  background: rgba(56, 189, 248, 0.12);
+  color: #38bdf8;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.cam-select-toggle:hover,
+.cam-select-toggle.active {
+  background: rgba(56, 189, 248, 0.24);
+  border-color: rgba(56, 189, 248, 0.58);
+}
+
+.cam-selection-bar {
+  padding: 10px 24px;
+  background: rgba(14, 28, 66, 0.9);
+  border-bottom: 1px solid rgba(56, 189, 248, 0.28);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cam-sel-count {
+  font-size: 12.5px;
+  color: #cbd5e1;
+}
+
+.cam-sel-count strong {
+  color: #34d399;
+}
+
+.cam-sel-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cam-sel-tool,
+.cam-sel-export {
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cam-sel-tool {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  color: #e2e8f0;
+}
+
+.cam-sel-export {
+  background: linear-gradient(135deg, #10b981, #059669);
+  border: 1px solid rgba(52, 211, 153, 0.48);
+  color: #ffffff;
+  font-weight: 800;
+}
+
+.cam-sel-export:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.cam-cred-checkbox {
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.cam-cred-checkbox input {
+  width: 17px;
+  height: 17px;
+  accent-color: #10b981;
+  cursor: pointer;
+}
+
+.cam-cred-card.is-selected {
+  border-color: rgba(16, 185, 129, 0.68);
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.18);
 }
 
 .cam-toolbar {

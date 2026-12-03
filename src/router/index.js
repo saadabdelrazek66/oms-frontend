@@ -11,7 +11,7 @@ import ClientVault from '../views/ClientVault.vue'
 import PlanBoardsList from '../views/PlanBoardsList.vue'
 import SpreadsheetBoard from '../views/SpreadsheetBoard.vue'
 import SystemLogs from '../views/SystemLogs.vue'
-import { canManageAccounts, canManagePlans, can } from '../utils/permissions'
+import { canManageAccounts, canManagePlans, can, canAny } from '../utils/permissions'
 import { useAuthStore } from '../stores/authStore'
 
 const router = createRouter({
@@ -75,6 +75,12 @@ const router = createRouter({
           name: 'finance-manager',
           component: () => import('@/views/FinanceManager.vue'),
           meta: { title: 'الخزينة والحسابات المركزية', permission: 'finance.view' },
+        },
+        {
+          path: '/pricing',
+          name: 'pricing-module',
+          component: () => import('@/modules/pricing/views/PricingDashboard.vue'),
+          meta: { title: 'التسعير وعروض الأسعار', permissions: ['pricing.view', 'quotations.view'] },
         },
         {
           path: '/plan-contents',
@@ -267,8 +273,14 @@ router.beforeEach((to) => {
     }
 
     // فحص الصلاحية الدقيقة للمسار (Fine-grained permission check) أولاً
+    const requiredPermissions = to.meta.permissions || to.matched.find((r) => r.meta.permissions)?.meta.permissions
     const requiredPermission = to.meta.permission || to.matched.find((r) => r.meta.permission)?.meta.permission
-    if (requiredPermission) {
+    if (Array.isArray(requiredPermissions) && requiredPermissions.length > 0) {
+      if (!canAny(requiredPermissions, user)) {
+        if (to.path !== defaultDashboard) return defaultDashboard
+        return
+      }
+    } else if (requiredPermission) {
       if (!can(requiredPermission, user)) {
         if (to.path !== defaultDashboard) return defaultDashboard
         return

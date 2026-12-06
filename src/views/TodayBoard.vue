@@ -56,6 +56,7 @@
             <div class="emp-meta">
               <strong>{{ emp.name }}</strong>
               <small>{{ emp.job_title || 'عضو فريق' }}</small>
+              <span v-if="emp.is_on_leave" class="emp-leave-badge">في إجازة</span>
             </div>
             <span v-if="selectedUserId === emp.id" class="active-dot"></span>
           </button>
@@ -158,6 +159,18 @@
         <div class="weekend-copy">
           <strong>عطلة أسبوعية للموظف</strong>
           <span>— أيام العمل المعتمدة: {{ formatDaysRange(boardData.user?.work_start_day, boardData.user?.work_end_day) }}.</span>
+        </div>
+      </div>
+
+      <!-- تنبيه وجود إجازة معتمدة للموظف اليوم -->
+      <div v-if="boardData.active_leave" class="leave-alert-strip">
+        <span class="weekend-icon">🏖️</span>
+        <div class="weekend-copy">
+          <strong>الموظف في إجازة معتمدة اليوم ({{ boardData.active_leave.leave_type_name }})</strong>
+          <span>
+            — من {{ boardData.active_leave.start_date }} إلى {{ boardData.active_leave.end_date }}
+            {{ boardData.active_leave.is_half_day ? `(${boardData.active_leave.half_day_period_label})` : '' }}.
+          </span>
         </div>
       </div>
     </header>
@@ -1821,6 +1834,31 @@ onMounted(() => {
     min-width: 0;
     padding: 10px 8px;
   }
+}
+
+.emp-leave-badge {
+  display: inline-block;
+  margin-top: 2px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 700;
+  background: rgba(245, 158, 11, 0.18);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+}
+
+.leave-alert-strip {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.32);
+  color: #fde68a;
+  font-size: 12.5px;
 }
 
 @media (max-width: 768px) {

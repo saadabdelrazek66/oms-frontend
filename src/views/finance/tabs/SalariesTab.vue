@@ -209,6 +209,12 @@
                   <span v-else class="status-pill pill-pending">
                     ⏳ بانتظار الصرف
                   </span>
+                  <div v-if="Number(emp.unpaid_leave_days || 0) > 0" class="unpaid-leave-hint">
+                    إجازة بدون أجر: {{ Number(emp.unpaid_leave_days) }} يوم
+                    <span v-if="Number(emp.unpaid_leave_deduction_estimate || 0) > 0">
+                      (خصم مقترح: {{ Number(emp.unpaid_leave_deduction_estimate).toLocaleString() }} ج.م)
+                    </span>
+                  </div>
                 </td>
                 <td>
                   <div v-if="emp.is_paid && emp.payment_details" class="payment-detail-box">
@@ -1353,6 +1359,18 @@ defineExpose({
   text-align: center;
   padding: 40px !important;
   color: #64748b;
+}
+
+.unpaid-leave-hint {
+  margin-top: 5px;
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.28);
 }
 
 @media (max-width: 640px) {

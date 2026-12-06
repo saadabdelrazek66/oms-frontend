@@ -264,7 +264,7 @@
         </template>
 
         <!-- ================= 4. مجموعة الفريق والمنظومة ================= -->
-        <template v-if="role === 'manager' || canAny(['departments.view', 'users.view'])">
+        <template v-if="role === 'manager' || canAny(['departments.view', 'users.view', 'attendance.clock', 'attendance.view_own', 'attendance.view_team', 'attendance.manage_reviews', 'attendance.manage_settings', 'leaves.view_own', 'leaves.apply', 'leaves.view_team', 'leaves.approve', 'leaves.manage_balances', 'leaves.manage_settings'])">
           <div class="nav-divider"></div>
           <div class="nav-group">
             <div class="nav-group-header">
@@ -273,6 +273,40 @@
             </div>
 
             <div class="nav-group-items">
+              <!-- الحضور والانصراف -->
+              <router-link
+                v-if="role === 'manager' || canAny(['attendance.clock', 'attendance.view_own', 'attendance.view_team', 'attendance.manage_reviews', 'attendance.manage_settings'])"
+                class="nav-item"
+                to="/attendance"
+              >
+                <span class="nav-icon-box">
+                  <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="10"></circle>
+                    <polyline points="12 6 12 12 16 14"></polyline>
+                  </svg>
+                </span>
+                <span class="nav-label">الحضور والانصراف</span>
+              </router-link>
+
+              <!-- الإجازات والأرصدة -->
+              <router-link
+                v-if="role === 'manager' || canAny(['leaves.view_own', 'leaves.apply', 'leaves.view_team', 'leaves.approve', 'leaves.manage_balances', 'leaves.manage_settings'])"
+                class="nav-item"
+                to="/leaves"
+              >
+                <span class="nav-icon-box">
+                  <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+                    <line x1="16" y1="2" x2="16" y2="6"></line>
+                    <line x1="8" y1="2" x2="8" y2="6"></line>
+                    <line x1="3" y1="10" x2="21" y2="10"></line>
+                    <path d="M9 16l2 2 4-4"></path>
+                  </svg>
+                </span>
+                <span class="nav-label">الإجازات والأرصدة</span>
+                <em class="nav-shortcut">V</em>
+              </router-link>
+
               <!-- إدارة الأقسام -->
               <router-link v-if="can('departments.view')" class="nav-item" to="/manager/departments">
                 <span class="nav-icon-box">

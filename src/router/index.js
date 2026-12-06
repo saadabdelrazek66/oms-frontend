@@ -83,6 +83,37 @@ const router = createRouter({
           meta: { title: 'التسعير وعروض الأسعار', permissions: ['pricing.view', 'quotations.view'] },
         },
         {
+          path: '/attendance',
+          name: 'attendance-module',
+          component: () => import('@/modules/attendance/views/AttendanceDashboard.vue'),
+          meta: {
+            title: 'الحضور والانصراف',
+            permissions: [
+              'attendance.clock',
+              'attendance.view_own',
+              'attendance.view_team',
+              'attendance.manage_reviews',
+              'attendance.manage_settings',
+            ],
+          },
+        },
+        {
+          path: '/leaves',
+          name: 'leaves-module',
+          component: () => import('@/modules/leaves/views/LeavesDashboard.vue'),
+          meta: {
+            title: 'إدارة الإجازات والأرصدة',
+            permissions: [
+              'leaves.view_own',
+              'leaves.apply',
+              'leaves.view_team',
+              'leaves.approve',
+              'leaves.manage_balances',
+              'leaves.manage_settings',
+            ],
+          },
+        },
+        {
           path: '/plan-contents',
           name: 'PlanContents',
           component: PlanBoardsList,

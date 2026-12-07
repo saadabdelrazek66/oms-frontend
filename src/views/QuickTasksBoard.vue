@@ -210,6 +210,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import api from '@/axios'
+import { getCachedOptions } from '@/utils/optionsCache'
 import alertService from '@/services/alertService'
 import { useAuthStore } from '@/stores/authStore'
 import CreateQuickTask from '@/components/CreateQuickTask.vue'
@@ -433,7 +434,7 @@ const fetchTasks = async () => {
 
 const fetchUsers = async () => {
   try {
-    const res = await api.get('/users/options')
+    const res = await getCachedOptions('/users/options')
     internalUsers.value = res.data?.data || res.data || []
   } catch (e) {
     console.error('Error fetching users:', e)

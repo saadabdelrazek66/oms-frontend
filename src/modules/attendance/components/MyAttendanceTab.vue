@@ -61,6 +61,24 @@
               <span v-else-if="!statusData.is_working_day" class="type-pill pill-slate">
                 يوم عطلة أسبوعية
               </span>
+              <button
+                v-if="statusData.work_type === 'remote' || (todayRecord && todayRecord.check_in_at)"
+                type="button"
+                class="meta-pill sound-test-pill"
+                @click="testPresenceAlertSound"
+                title="اختبار نغمة تنبيه التواجد"
+              >
+                🔔 تجربة الصوت
+              </button>
+              <button
+                v-if="needsBrowserNotifPrompt"
+                type="button"
+                class="meta-pill notif-enable-pill"
+                @click="enableBrowserNotifications"
+                title="السماح بإشعارات سطح المكتب عند وصول تحقق التواجد"
+              >
+                🖥️ تفعيل إشعارات المتصفح
+              </button>
             </div>
 
             <h3>حالة حضور اليوم ({{ statusData.work_date }})</h3>
@@ -384,26 +402,24 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import alertService from '@/services/alertService'
 import { useAuthStore } from '@/stores/authStore'
 import { can, canAny } from '@/utils/permissions'
 import { attendanceApi } from '../api/attendanceApi'
 import { useAttendanceMonitor } from '../composables/useAttendanceMonitor'
+import { useBrowserNotifications } from '@/modules/subscriptions/composables/useBrowserNotifications'
 import {
   captureCurrentPosition,
   formatClockTime,
   formatMinutesAr,
   getDeviceFingerprintPayload,
-  getStoredWebAuthnCredentialId,
   getWebAuthnAvailability,
   registerDevicePasskey,
-  verifyDevicePasskey,
 } from '../utils/deviceAndGeo'
 import {
   extractApiErrors,
   validateBreakNotes,
-  validatePresenceChallenge,
 } from '../validation/attendanceValidator'
 
 const emit = defineEmits(['status-changed'])
@@ -415,8 +431,13 @@ const {
   pendingCheckSecondsLeft,
   isOnBreak,
   nowTickMs,
+  isInlineAlertMounted,
   syncMonitorFromStatus,
+  respondToActiveCheck,
+  playPresenceAlertChime,
 } = useAttendanceMonitor()
+
+const { needsPrompt: needsBrowserNotifPrompt, requestPermission } = useBrowserNotifications()
 
 const loadingStatus = ref(true)
 const loadingRecords = ref(false)
@@ -627,38 +648,37 @@ const handleCheckOut = async () => {
   }
 }
 
+const testPresenceAlertSound = () => {
+  const played = playPresenceAlertChime()
+  if (played) {
+    alertService.success('تم تشغيل نغمة تنبيه التحقق بنجاح 🔊')
+  } else {
+    alertService.warning('المتصفح لم يسمح بتشغيل الصوت أو الصوت مكتوم.')
+  }
+}
+
+const enableBrowserNotifications = async () => {
+  const result = await requestPermission()
+  if (result === 'granted') {
+    alertService.success('تم تفعيل إشعارات سطح المكتب لتنبيهات التواجد 🔔')
+  }
+}
+
 const handleRespondPresence = async () => {
   if (!pendingCheck.value) return
-
-  const cErr = validatePresenceChallenge(challengeInput.value)
-  if (cErr) {
-    challengeError.value = cErr
-    alertService.error(cErr)
-    return
-  }
-
   challengeError.value = ''
   respondingCheck.value = true
-  try {
-    let webauthnVerified = false
-    if (statusData.value?.work_type === 'remote' && statusData.value?.policy?.require_webauthn_for_remote) {
-      webauthnVerified = await verifyDevicePasskey(getStoredWebAuthnCredentialId())
+  const result = await respondToActiveCheck(challengeInput.value)
+  respondingCheck.value = false
+
+  if (result.ok) {
+    alertService.success(result.message)
+    emit('status-changed', statusData.value)
+  } else {
+    if (result.fieldError) {
+      challengeError.value = result.fieldError
     }
-    const res = await attendanceApi.respondPresenceCheck(pendingCheck.value.id, {
-      challenge_code: challengeInput.value.trim().toUpperCase(),
-      webauthn_verified: webauthnVerified,
-    })
-    alertService.success(res.data?.message || 'تم تأكيد تواجدك بنجاح.')
-    await fetchMyStatus()
-  } catch (err) {
-    const parsed = extractApiErrors(err, 'تعذر تأكيد التواجد.')
-    if (parsed.fieldErrors.challenge_code) {
-      challengeError.value = parsed.fieldErrors.challenge_code
-    }
-    alertService.error(parsed.message)
-    await fetchMyStatus()
-  } finally {
-    respondingCheck.value = false
+    alertService.error(result.message)
   }
 }
 
@@ -734,10 +754,15 @@ const scoreClass = (score) => {
 }
 
 onMounted(async () => {
+  isInlineAlertMounted.value = true
   webauthnStatus.value = await getWebAuthnAvailability()
   fetchMyStatus()
   fetchMyRecords()
   fetchMyDevices()
+})
+
+onUnmounted(() => {
+  isInlineAlertMounted.value = false
 })
 </script>
 
@@ -1319,5 +1344,31 @@ onMounted(async () => {
 
 .text-slate {
   color: #94a3b8;
+}
+
+.sound-test-pill,
+.notif-enable-pill {
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.sound-test-pill {
+  background: rgba(125, 232, 220, 0.12) !important;
+  border-color: rgba(125, 232, 220, 0.35) !important;
+  color: #7de8dc !important;
+}
+
+.sound-test-pill:hover {
+  background: rgba(125, 232, 220, 0.22) !important;
+}
+
+.notif-enable-pill {
+  background: rgba(245, 158, 11, 0.14) !important;
+  border-color: rgba(245, 158, 11, 0.38) !important;
+  color: #fde68a !important;
+}
+
+.notif-enable-pill:hover {
+  background: rgba(245, 158, 11, 0.24) !important;
 }
 </style>

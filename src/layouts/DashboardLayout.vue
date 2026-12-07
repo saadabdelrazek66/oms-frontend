@@ -32,6 +32,9 @@
         </div>
       </main>
     </div>
+
+    <!-- تنبيه التحقق من التواجد الريموت العائم فوق كافة الصفحات -->
+    <GlobalPresenceAlert />
   </div>
 </template>
 
@@ -40,11 +43,16 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import Sidebar from '../components/Sidebar.vue'
 import Navbar from '../components/Navbar.vue'
+import GlobalPresenceAlert from '../modules/attendance/components/GlobalPresenceAlert.vue'
+import { useAttendanceMonitor } from '../modules/attendance/composables/useAttendanceMonitor'
+import { usePermissions } from '../composables/usePermissions'
 
 const MOBILE_QUERY = '(max-width: 1024px)'
 const isSidebarOpen = ref(true)
 const isMobile = ref(false)
 const route = useRoute()
+const { canAny } = usePermissions()
+const { fetchGlobalMyStatus, refreshStatusIfStale, stopTimers } = useAttendanceMonitor()
 let mediaQuery
 
 const isSidebarHidden = computed(() => !isSidebarOpen.value)
@@ -79,6 +87,9 @@ watch(
   () => route.fullPath,
   () => {
     if (isMobile.value) closeSidebar()
+    if (canAny(['attendance.clock', 'attendance.view_own'])) {
+      refreshStatusIfStale(25000)
+    }
   },
   { flush: 'post' },
 )
@@ -93,11 +104,15 @@ onMounted(() => {
   isSidebarOpen.value = !isMobile.value
   mediaQuery.addEventListener('change', updateViewportState)
   window.addEventListener('keydown', handleKeydown)
+  if (canAny(['attendance.clock', 'attendance.view_own'])) {
+    fetchGlobalMyStatus()
+  }
 })
 
 onBeforeUnmount(() => {
   mediaQuery?.removeEventListener('change', updateViewportState)
   window.removeEventListener('keydown', handleKeydown)
+  stopTimers()
   document.body.classList.remove('sidebar-is-open')
 })
 </script>

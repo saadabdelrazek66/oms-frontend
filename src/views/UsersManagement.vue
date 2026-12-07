@@ -273,6 +273,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import api from '@/axios'
+import { invalidateOptionsCache } from '@/utils/optionsCache'
 import alertService from '@/services/alertService'
 import { can, isManager } from '@/utils/permissions'
 import { buildWhatsAppUrl } from '@/utils/whatsapp'
@@ -372,6 +373,7 @@ const handlePermissionsUpdated = () => {
 }
 
 const handleUserSaved = async (wasEditing) => {
+  invalidateOptionsCache('/users/options')
   showToast(wasEditing ? 'تم تحديث بيانات المستخدم بنجاح' : 'تم إنشاء المستخدم بنجاح')
   await fetchUsers(pagination.value.current_page)
 }
@@ -389,6 +391,7 @@ const deleteUser = async (id) => {
 
   try {
     await api.delete(`/users/${id}`)
+    invalidateOptionsCache('/users/options')
     showToast('تم حذف المستخدم بنجاح')
     await fetchUsers(pagination.value.current_page)
   } catch (error) {

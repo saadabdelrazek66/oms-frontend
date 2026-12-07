@@ -250,6 +250,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import api from '@/axios'
+import { getCachedOptions, invalidateOptionsCache } from '@/utils/optionsCache'
 import { useAuthStore } from '@/stores/authStore'
 import { canManageAccounts, can } from '@/utils/permissions'
 import { buildWhatsAppUrl } from '@/utils/whatsapp'
@@ -296,7 +297,7 @@ const fetchClients = async () => {
 
 const fetchSalesReps = async () => {
   try {
-    const res = await api.get('/users/options', { params: { with_commission: 1 } })
+    const res = await getCachedOptions('/users/options', { params: { with_commission: 1 } })
     salesReps.value = res.data?.data || []
   } catch (err) {
     console.error('Error fetching sales reps:', err)
@@ -326,6 +327,7 @@ const editSelectedClient = (client) => {
 }
 
 const handleClientSaved = async (wasEditing) => {
+  invalidateOptionsCache('/clients/options')
   showToast(wasEditing ? 'تم تحديث بيانات العميل بنجاح' : 'تم إنشاء العميل بنجاح')
   await fetchClients()
 }
@@ -347,6 +349,7 @@ const deleteClient = async (id) => {
 
   try {
     await api.delete(`/clients/${id}`)
+    invalidateOptionsCache('/clients/options')
     showToast('تم حذف العميل وجميع بياناته بنجاح')
     await fetchClients()
   } catch (error) {

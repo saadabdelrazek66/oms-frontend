@@ -18,29 +18,63 @@
       </div>
     </div>
 
-    <!-- شريط الإحصائيات -->
+    <!-- شريط الإحصائيات (إجمالي كامل النتائج المفلترة) -->
     <div class="summary-strip">
       <div class="summary-item">
         <span class="summary-icon teal" aria-hidden="true">◈</span>
         <div>
           <small>الإجمالي</small>
-          <strong>{{ totalTasks }}</strong>
+          <strong>{{ taskStats.total }}</strong>
         </div>
       </div>
       <div class="summary-item">
         <span class="summary-icon purple" aria-hidden="true">✓</span>
         <div>
           <small>مُسلّمة</small>
-          <strong>{{ deliveredTasks }}</strong>
+          <strong>{{ taskStats.delivered }}</strong>
         </div>
       </div>
       <div class="summary-item">
         <span class="summary-icon orange" aria-hidden="true">⏳</span>
         <div>
           <small>قيد التسليم</small>
-          <strong>{{ pendingTasks }}</strong>
+          <strong>{{ taskStats.pending_delivery }}</strong>
         </div>
       </div>
+      <div class="summary-item" :class="{ 'summary-alert': taskStats.rejected > 0 }">
+        <span class="summary-icon danger" aria-hidden="true">✕</span>
+        <div>
+          <small>مرفوضة للتعديل</small>
+          <strong>{{ taskStats.rejected }}</strong>
+        </div>
+      </div>
+      <div class="summary-item" :class="{ 'summary-alert': taskStats.overdue > 0 }">
+        <span class="summary-icon warn" aria-hidden="true">!</span>
+        <div>
+          <small>متأخرة</small>
+          <strong>{{ taskStats.overdue }}</strong>
+        </div>
+      </div>
+      <div v-if="taskStats.needs_my_review > 0" class="summary-item summary-review">
+        <span class="summary-icon info" aria-hidden="true">👁</span>
+        <div>
+          <small>بانتظار مراجعتي</small>
+          <strong>{{ taskStats.needs_my_review }}</strong>
+        </div>
+      </div>
+    </div>
+
+    <!-- تنبيه وجود منشورات متأخرة أو مرفوضة خارج نطاق التاريخ المختار -->
+    <div
+      v-if="outsideRangeAttentionCount > 0 && (deadlineFromFilter || deadlineToFilter)"
+      class="outside-attention-banner"
+    >
+      <span>
+        ⚠️ توجد <strong>{{ outsideRangeAttentionCount }}</strong> منشورات متأخرة أو مرفوضة من فترات سابقة خارج فلتر التاريخ الحالي.
+      </span>
+      <button type="button" class="outside-attention-btn" @click="showOutsideRangeAttention">
+        عرض المتأخرات والمرفوضات ↗
+      </button>
     </div>
 
     <!-- شريط سعة اليوم المضغوط (مرجع سريع مرتبط بخطة اليوم) -->
@@ -141,10 +175,17 @@
           <label>نوع المنشور</label>
           <select v-model="postTypeFilter" class="custom-select small-select">
             <option value="">الكل</option>
-            <option value="تصميم">تصميم</option>
-            <option value="فيديو">فيديو</option>
-            <option value="مقال">مقال</option>
-            <option value="أخرى">أخرى</option>
+            <option v-for="typeOpt in postTypeOptions" :key="typeOpt" :value="typeOpt">
+              {{ typeOpt }}
+            </option>
+          </select>
+        </div>
+        <div class="filter-group">
+          <label>دوري في المنشور</label>
+          <select v-model="roleFilter" class="custom-select small-select">
+            <option value="">الكل</option>
+            <option value="designer">منفذ فقط</option>
+            <option value="reviewer">مراجع فقط</option>
           </select>
         </div>
         <div class="filter-group">
@@ -175,9 +216,24 @@
       </div>
     </div>
 
+    <!-- شريط التبويبات السريعة فوق الجدول -->
+    <div class="quick-tabs-strip" role="tablist" aria-label="تصنيفات سريعة">
+      <button
+        v-for="tab in quickTabItems"
+        :key="tab.key"
+        type="button"
+        class="qtab-btn"
+        :class="[tab.theme, { active: quickTab === tab.key }]"
+        @click="quickTab = tab.key"
+      >
+        <span>{{ tab.label }}</span>
+        <span class="qtab-count">{{ tab.count }}</span>
+      </button>
+    </div>
+
     <div class="tasks-card">
       <div class="card-heading">
-        <h3>جدول التسليمات <span>{{ totalTasks }}</span></h3>
+        <h3>جدول التسليمات <span>{{ totalItems }}</span></h3>
       </div>
 
       <div class="table-responsive" tabindex="0" aria-label="جدول التسليمات قابل للتمرير أفقيًا">
@@ -213,13 +269,19 @@
             <tr v-for="(task, index) in tasks" v-else :key="task.id">
               <td class="text-center row-num-cell" style="font-weight: 700; color: #8792be; width: 50px; vertical-align: middle;">{{ ((currentPage - 1) * perPage) + index + 1 }}</td>
               
-              <!-- 1. النوع والمنصة -->
+              <!-- 1. النوع والمنصة والعميل -->
               <td>
                 <div class="task-cell">
                   <div class="task-avatar" aria-hidden="true">{{ getInitials(task.post_type || 'مهمة') }}</div>
                   <div class="task-info">
                     <strong>{{ task.post_type || 'غير محدد' }}</strong>
-                    <small v-if="task.plan_name" class="plan-name-label">📁 {{ task.plan_name }}</small>
+                    <small v-if="task.plan_name || task.client_name" class="plan-name-label">
+                      <template v-if="task.client_name">🏢 {{ task.client_name }} • </template>
+                      <template v-if="task.plan_name">📁 {{ task.plan_name }}</template>
+                    </small>
+                    <p v-if="task.objective_excerpt" class="objective-excerpt" :title="task.objective_excerpt">
+                      {{ task.objective_excerpt }}
+                    </p>
                     <p class="desc-text" v-if="task.publishing_platform">
                       {{ safeJoin(task.publishing_platform) }}
                     </p>
@@ -234,28 +296,46 @@
                 </div>
               </td>
 
-              <!-- 2. دوري في المهمة والأطراف (العمود الجديد) -->
+              <!-- 2. دوري في المهمة والأطراف -->
               <td>
                 <div class="role-context">
-                  <!-- إذا كان الموظف المعروض هو المنفذ -->
-                  <template v-if="task.designer_id == targetUserId">
+                  <template v-if="task.role_in_post === 'designer' || (!task.role_in_post && task.designer_id == targetUserId)">
                     <span class="status-badge role-designer">🎨 المنفذ</span>
                     <div class="parties-info">
                       <small>المراجعون:</small>
-                      <span>{{ task.reviewer_names ? safeJoin(task.reviewer_names) : 'لا يوجد مراجعين' }}</span>
+                      <span>{{ task.reviewer_names && task.reviewer_names.length ? safeJoin(task.reviewer_names) : 'لا يوجد مراجعين' }}</span>
                     </div>
                     <div class="parties-info" v-if="task.execution_started_at">
                       <small>تم التكليف:</small>
                       <span style="color: #7de8dc;">{{ formatDate(task.execution_started_at) }}</span>
                     </div>
                   </template>
-                  
-                  <!-- إذا كان الموظف المعروض هو المراجع -->
-                  <template v-else>
+
+                  <template v-else-if="task.role_in_post === 'reviewer' || !task.role_in_post">
                     <span class="status-badge role-reviewer">🧐 المراجع</span>
                     <div class="parties-info">
                       <small>المنفذ:</small>
                       <span style="color: #c994ff;">{{ task.designer_name }}</span>
+                    </div>
+                    <div v-if="task.my_review_status" class="parties-info">
+                      <small>حالتك:</small>
+                      <span :class="getMyReviewTextClass(task.my_review_status)">{{ formatMyReviewLabel(task.my_review_status) }}</span>
+                    </div>
+                  </template>
+
+                  <template v-else-if="task.role_in_post === 'media_buyer'">
+                    <span class="status-badge role-mediabuyer">📢 ميديا باير</span>
+                    <div class="parties-info">
+                      <small>المنفذ:</small>
+                      <span style="color: #c994ff;">{{ task.designer_name }}</span>
+                    </div>
+                  </template>
+
+                  <template v-else>
+                    <span class="status-badge badge-pending">👁️ متابعة</span>
+                    <div class="parties-info">
+                      <small>المنفذ:</small>
+                      <span>{{ task.designer_name }}</span>
                     </div>
                   </template>
                 </div>
@@ -264,18 +344,33 @@
               <!-- 3. الديدلاين وساعات العمل -->
               <td>
                 <div style="display: flex; flex-direction: column; gap: 4px;">
-                  <span :class="['status-badge', getDeadlineTheme(task.deadline, task.delivered_at)]">
-                    🕒 {{ formatDate(task.deadline) }}
+                  <span :class="['status-badge', getDeadlineTheme(task)]">
+                    🕒 {{ formatDate(task.effective_deadline || task.deadline) }}
                   </span>
                   <div class="task-hours-strip">
-                    <span class="hours-tag" :title="`إجمالي ساعات المنشور: ${task.total_estimated_hours || 2} س`">
-                      ⏱️ <strong>{{ task.allocated_hours_today ?? task.total_estimated_hours ?? 2 }}</strong> س اليوم
+                    <span
+                      v-if="task.is_scheduled_today"
+                      class="hours-tag"
+                      :title="`إجمالي ساعات المنشور: ${task.total_estimated_hours || 2} س`"
+                    >
+                      ⏱️ <strong>{{ task.allocated_hours_today }}</strong> س اليوم
                     </span>
-                    <span v-if="task.is_partially_shifted" class="smart-badge badge-partial-glow" :title="`تم تشفيت ${task.shifted_hours_to_future} ساعة من هذا المنشور للغد`">
-                      🔄 مشفت {{ task.shifted_hours_to_future }}س
+                    <span
+                      v-else
+                      class="hours-tag hours-est-muted"
+                      title="الوقت المقدر لتنفيذ المنشور"
+                    >
+                      ⏱️ {{ task.total_estimated_hours || 2 }} س مقدرة
+                    </span>
+                    <span
+                      v-if="task.is_partially_shifted"
+                      class="smart-badge badge-partial-glow"
+                      :title="`تم تشفيت ${task.shifted_hours_to_future} ساعة من هذا المنشور إلى ${task.shifted_to_date ? formatShortDate(task.shifted_to_date) : 'يوم لاحق'}`"
+                    >
+                      🔄 مشفت {{ task.shifted_hours_to_future }}س ({{ task.shifted_to_date ? formatShortDate(task.shifted_to_date) : 'لاحقاً' }})
                     </span>
                     <span v-if="task.is_shifted_to_today" class="smart-badge badge-incoming-glow" :title="`ساعات قادمة من ${task.shifted_from_date}`">
-                      📥 من {{ task.shifted_from_date }}
+                      📥 من {{ formatShortDate(task.shifted_from_date) }}
                     </span>
                   </div>
                   <small v-if="task.is_displaced && task.original_deadline" style="color: #a78bfa; font-size: 10px; font-weight: bold;" :title="task.displaced_reason || 'تم الترحيل بقرار إداري'">
@@ -286,7 +381,19 @@
 
               <!-- 4. موقف التسليم -->
               <td class="text-center">
-                <span v-if="task.delivered_at" class="status-badge badge-teal">
+                <div v-if="task.is_rejected" class="delivery-rejected-box">
+                  <span class="status-badge badge-danger">
+                    🔄 مطلوب إعادة التسليم
+                  </span>
+                  <small
+                    v-if="task.latest_rejection_reason"
+                    class="rejection-reason-hint"
+                    :title="`${task.latest_rejection_by ? task.latest_rejection_by + ': ' : ''}${task.latest_rejection_reason}`"
+                  >
+                    {{ task.latest_rejection_reason }}
+                  </small>
+                </div>
+                <span v-else-if="task.delivered_at" class="status-badge badge-teal">
                   ✅ مُسلم
                   <small style="display:block; font-size: 10px; margin-top: 3px;">{{ formatDate(task.delivered_at) }}</small>
                 </span>
@@ -312,8 +419,16 @@
               <!-- 7. الإجراءات -->
               <td>
                 <div class="actions-cell">
+                  <button
+                    type="button"
+                    class="preview-btn"
+                    @click="openPostPreview(task)"
+                    title="معاينة سريعة لتفاصيل المنشور وسجل الملاحظات"
+                  >
+                    👁️ معاينة
+                  </button>
                   <router-link :to="{ path: `/plan-board/${task.content_plan_id}`, query: { postId: task.id } }" class="primary-btn small-btn" title="فتح المنشور للتسليم أو المراجعة">
-                    <span aria-hidden="true">📊</span> فتح المنشور
+                    <span aria-hidden="true">📊</span> فتح
                   </router-link>
                 </div>
               </td>
@@ -329,17 +444,121 @@
         <button class="secondary-btn" :disabled="currentPage === lastPage" @click="changePage(currentPage + 1)">التالي</button>
       </div>
     </div>
+
+    <!-- مودال المعاينة السريعة لتفاصيل المنشور -->
+    <Teleport to="body">
+      <Transition name="fade">
+        <div v-if="showPreviewModal" class="preview-modal-overlay" @click.self="closePreviewModal">
+          <div class="preview-modal-card" dir="rtl">
+            <div class="pm-header">
+              <div>
+                <span class="pm-eyebrow">
+                  <template v-if="previewPost?.client_name">🏢 {{ previewPost.client_name }} • </template>
+                  📁 {{ previewPost?.plan_name || previewFallbackTask?.plan_name || 'خطة محتوى' }}
+                </span>
+                <h3>
+                  {{ previewPost?.post_type || previewFallbackTask?.post_type || 'تفاصيل المنشور' }}
+                  <span v-if="previewPost?.is_urgent" class="urgent-inline-pill">🔥 عاجل</span>
+                </h3>
+              </div>
+              <button type="button" class="pm-close" @click="closePreviewModal" aria-label="إغلاق">&times;</button>
+            </div>
+
+            <div v-if="isPreviewLoading" class="pm-loading">
+              <span class="spinner" aria-hidden="true"></span>
+              <span>جارٍ تحميل تفاصيل المنشور...</span>
+            </div>
+
+            <div v-else-if="previewPost" class="pm-body">
+              <div class="pm-meta-row">
+                <span v-if="previewPost.publishing_platform">📱 المنصة: <strong>{{ safeJoin(previewPost.publishing_platform) }}</strong></span>
+                <span v-if="previewPost.deadline || previewPost.target_date">🕒 الديدلاين: <strong>{{ formatDate(previewPost.deadline || previewPost.target_date) }}</strong></span>
+                <span>⏱️ المقدر: <strong>{{ previewPost.estimated_hours }} س</strong></span>
+                <span>🎨 المنفذ: <strong>{{ previewPost.designer_name }}</strong></span>
+              </div>
+
+              <!-- سجل أسباب الرفض الكامل -->
+              <div v-if="previewPost.rejection_timeline?.length" class="pm-rejections-box">
+                <h4>🚨 سجل ملاحظات الرفض والتعديلات المطلوبة ({{ previewPost.rejection_timeline.length }})</h4>
+                <div v-for="(rej, idx) in previewPost.rejection_timeline" :key="idx" class="pm-rej-item">
+                  <div class="pm-rej-top">
+                    <span class="pm-rej-scope">{{ rej.scope_label }}</span>
+                    <span class="pm-rej-by">{{ rej.reviewer_name }}</span>
+                    <small v-if="rej.date">{{ formatDate(rej.date) }}</small>
+                  </div>
+                  <p>{{ rej.reason || 'لم يُكتب سبب تفصيلي.' }}</p>
+                </div>
+              </div>
+
+              <div class="pm-fields-grid">
+                <div v-if="previewPost.objective" class="pm-field-box">
+                  <label>🎯 الهدف (Objective)</label>
+                  <p>{{ previewPost.objective }}</p>
+                </div>
+                <div v-if="previewPost.detailed_idea" class="pm-field-box">
+                  <label>💡 شرح الفكرة التفصيلي</label>
+                  <p>{{ previewPost.detailed_idea }}</p>
+                </div>
+                <div v-if="previewPost.caption" class="pm-field-box">
+                  <label>✍️ الكابشن (Caption)</label>
+                  <p>{{ previewPost.caption }}</p>
+                </div>
+                <div v-if="previewPost.tov || previewPost.call_to_action || previewPost.hashtags" class="pm-field-box pm-inline-meta">
+                  <div v-if="previewPost.tov"><strong>نبرة الصوت (TOV):</strong> {{ previewPost.tov }}</div>
+                  <div v-if="previewPost.call_to_action"><strong>Call to Action:</strong> {{ previewPost.call_to_action }}</div>
+                  <div v-if="previewPost.hashtags"><strong>الهاشتاجات:</strong> {{ previewPost.hashtags }}</div>
+                </div>
+                <div v-if="previewPost.notes" class="pm-field-box">
+                  <label>📝 ملاحظات إضافية</label>
+                  <p>{{ previewPost.notes }}</p>
+                </div>
+                <div v-if="previewPost.reference_link || previewPost.delivery_links || previewPost.final_delivery_link" class="pm-field-box pm-links-box">
+                  <label>🔗 الروابط المرفقة</label>
+                  <div v-if="previewPost.reference_link" class="pm-link-row">
+                    <span>المرجع:</span>
+                    <span class="pm-link-val">{{ previewPost.reference_link }}</span>
+                  </div>
+                  <div v-if="previewPost.delivery_links" class="pm-link-row">
+                    <span>روابط التسليم:</span>
+                    <span class="pm-link-val">{{ previewPost.delivery_links }}</span>
+                  </div>
+                  <div v-if="previewPost.final_delivery_link" class="pm-link-row">
+                    <span>التسليم النهائي:</span>
+                    <span class="pm-link-val">{{ previewPost.final_delivery_link }}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="pm-footer">
+              <button type="button" class="secondary-btn" @click="closePreviewModal">إغلاق</button>
+              <router-link
+                v-if="previewFallbackTask?.content_plan_id"
+                :to="{ path: `/plan-board/${previewFallbackTask.content_plan_id}`, query: { postId: previewFallbackTask.id } }"
+                class="primary-btn small-btn"
+                @click="closePreviewModal"
+              >
+                📊 فتح في شيت الخطة للتسليم أو المراجعة ↗
+              </router-link>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
   </section>
 </template>
 
 <script setup>
 import { ref, onMounted, onBeforeUnmount, watch, computed } from 'vue';
 import api from '../axios';
+import { getCachedOptions } from '@/utils/optionsCache';
+import alertService from '@/services/alertService';
 import { usePermissions } from '@/composables/usePermissions';
 import {
   getInitials,
   safeJoinList as safeJoin,
   formatArabicShortDateTime as formatDate,
+  formatShortArabicDate as formatShortDate,
   computeCapacityPercent,
   getWorkloadBadgeClass,
   getWorkloadFillClass,
@@ -354,27 +573,64 @@ const isManager = ref(false);
 const targetUserId = ref(null); // المتغير الجديد لحفظ الـ ID للموظف المعروض
 const isLoading = ref(true);
 
+const getDefaultMonthBounds = () => {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = now.getMonth() + 1;
+  const lastDay = new Date(y, m, 0).getDate();
+  const pad = (n) => String(n).padStart(2, '0');
+  return {
+    from: `${y}-${pad(m)}-01`,
+    to: `${y}-${pad(m)}-${pad(lastDay)}`,
+  };
+};
+
+const defaultMonthBounds = getDefaultMonthBounds();
+
 // Pagination & Filters Variables
 const currentPage = ref(1);
 const lastPage = ref(1);
 const totalItems = ref(0);
-const perPage = ref(10);
+const perPage = ref(12);
 const searchQuery = ref('');
-const showAdvancedFilters = ref(false);
+const showAdvancedFilters = ref(true);
 const deliveryFilter = ref('');
 const reviewFilter = ref('');
 const managerReviewFilter = ref('');
 const publishStatusFilter = ref('');
 const postTypeFilter = ref('');
-const deadlineFromFilter = ref('');
-const deadlineToFilter = ref('');
+const roleFilter = ref('');
+const quickTab = ref('all');
+const deadlineFromFilter = ref(defaultMonthBounds.from);
+const deadlineToFilter = ref(defaultMonthBounds.to);
 const planFilter = ref('');
 
 const plans = ref([]);
+const availablePostTypes = ref([]);
+const outsideRangeAttentionCount = ref(0);
+const taskStats = ref({
+  total: 0,
+  delivered: 0,
+  pending_delivery: 0,
+  rejected: 0,
+  overdue: 0,
+  needs_my_review: 0,
+  urgent: 0,
+  needs_attention: 0,
+});
+
+const postTypeOptions = computed(() => {
+  const list = [...availablePostTypes.value];
+  if (postTypeFilter.value && !list.includes(postTypeFilter.value)) {
+    list.unshift(postTypeFilter.value);
+  }
+  return list;
+});
 
 const activeAdvancedCount = computed(() =>
   [
     postTypeFilter.value,
+    roleFilter.value,
     reviewFilter.value,
     publishStatusFilter.value,
     deadlineFromFilter.value,
@@ -388,13 +644,62 @@ const hasActiveFilters = computed(() =>
     planFilter.value ||
     deliveryFilter.value ||
     managerReviewFilter.value ||
+    quickTab.value !== 'all' ||
     activeAdvancedCount.value > 0
   )
 );
 
-const totalTasks = computed(() => totalItems.value);
-const deliveredTasks = computed(() => tasks.value.filter(t => t.delivered_at).length);
-const pendingTasks = computed(() => tasks.value.filter(t => !t.delivered_at).length);
+const totalTasks = computed(() => taskStats.value.total ?? totalItems.value);
+
+const quickTabItems = computed(() => {
+  const s = taskStats.value;
+  const items = [
+    { key: 'all', label: 'الكل', count: s.total ?? 0, theme: 'tab-default' },
+    { key: 'needs_attention', label: '🚨 يحتاج تدخل فوري', count: s.needs_attention ?? 0, theme: (s.needs_attention ?? 0) > 0 ? 'tab-danger' : 'tab-default' },
+    { key: 'pending_delivery', label: '⏳ قيد التسليم', count: s.pending_delivery ?? 0, theme: 'tab-warn' },
+    { key: 'urgent', label: '🔥 عاجل', count: s.urgent ?? 0, theme: 'tab-orange' },
+  ];
+  if ((s.needs_my_review ?? 0) > 0 || quickTab.value === 'needs_review') {
+    items.splice(2, 0, {
+      key: 'needs_review',
+      label: '🧐 بانتظار مراجعتي',
+      count: s.needs_my_review ?? 0,
+      theme: 'tab-info',
+    });
+  }
+  return items;
+});
+
+// مودال المعاينة السريعة للمنشور
+const showPreviewModal = ref(false);
+const isPreviewLoading = ref(false);
+const previewPost = ref(null);
+const previewFallbackTask = ref(null);
+
+const openPostPreview = async (task) => {
+  previewFallbackTask.value = task;
+  previewPost.value = null;
+  showPreviewModal.value = true;
+  isPreviewLoading.value = true;
+  try {
+    const res = await api.get(`/plan-posts/${task.id}`);
+    if (res.data?.success && res.data?.data) {
+      previewPost.value = res.data.data;
+    }
+  } catch (err) {
+    console.error('Error loading post preview:', err);
+    alertService.error(err.response?.data?.message || 'تعذر تحميل تفاصيل المنشور.');
+    showPreviewModal.value = false;
+  } finally {
+    isPreviewLoading.value = false;
+  }
+};
+
+const closePreviewModal = () => {
+  showPreviewModal.value = false;
+  previewPost.value = null;
+  previewFallbackTask.value = null;
+};
 
 const resetFilters = () => {
   searchQuery.value = '';
@@ -402,23 +707,45 @@ const resetFilters = () => {
   deliveryFilter.value = '';
   managerReviewFilter.value = '';
   postTypeFilter.value = '';
+  roleFilter.value = '';
+  quickTab.value = 'all';
   reviewFilter.value = '';
   publishStatusFilter.value = '';
   deadlineFromFilter.value = '';
   deadlineToFilter.value = '';
 };
 
-const getDeadlineTheme = (deadline, deliveredAt) => {
-  if (deliveredAt) return 'badge-teal'; 
-  if (!deadline) return 'badge-pending';
-  
+const showOutsideRangeAttention = () => {
+  deadlineFromFilter.value = '';
+  deadlineToFilter.value = '';
+  quickTab.value = 'needs_attention';
+};
+
+const getDeadlineTheme = (task) => {
+  if (task?.is_rejected) return 'badge-danger';
+  if (task?.final_delivered_at || (task?.delivered_at && !task?.is_rejected)) return 'badge-teal';
+  const rawDeadline = task?.effective_deadline || task?.deadline;
+  if (!rawDeadline) return 'badge-pending';
+
   const now = new Date();
-  const taskDate = new Date(deadline);
+  const taskDate = new Date(rawDeadline);
   const diffHours = (taskDate - now) / (1000 * 60 * 60);
 
-  if (diffHours < 0) return 'badge-danger'; 
-  if (diffHours < 24) return 'badge-warning'; 
-  return 'badge-teal'; 
+  if (diffHours < 0) return 'badge-danger';
+  if (diffHours < 24) return 'badge-warning';
+  return 'badge-teal';
+};
+
+const formatMyReviewLabel = (status) => {
+  if (status === 'معتمد') return 'اعتمدتَه ✅';
+  if (status === 'مرفوض') return 'رفضتَه ❌';
+  return '⏳ بانتظار مراجعتك';
+};
+
+const getMyReviewTextClass = (status) => {
+  if (status === 'معتمد') return 'myrev-approved';
+  if (status === 'مرفوض') return 'myrev-rejected';
+  return 'myrev-pending';
 };
 
 const getStatusTheme = (status) => {
@@ -438,6 +765,8 @@ const fetchTasks = async () => {
       manager_review_status: managerReviewFilter.value,
       actual_publish_status: publishStatusFilter.value,
       post_type: postTypeFilter.value,
+      role_filter: roleFilter.value,
+      quick_tab: quickTab.value,
       deadline_from: deadlineFromFilter.value,
       deadline_to: deadlineToFilter.value,
       content_plan_id: planFilter.value
@@ -450,7 +779,14 @@ const fetchTasks = async () => {
     currentPage.value = response.data.tasks.current_page;
     lastPage.value = response.data.tasks.last_page;
     totalItems.value = response.data.tasks.total;
-    perPage.value = response.data.tasks.per_page || 10;
+    perPage.value = response.data.tasks.per_page || 12;
+    if (response.data.stats) {
+      taskStats.value = response.data.stats;
+    }
+    outsideRangeAttentionCount.value = response.data.outside_range_attention_count || 0;
+    if (Array.isArray(response.data.available_post_types)) {
+      availablePostTypes.value = response.data.available_post_types;
+    }
     
     isManager.value = response.data.is_manager;
     targetUserId.value = response.data.target_user_id; // حفظ الـ ID لمعرفة دور الموظف
@@ -467,7 +803,7 @@ const fetchTasks = async () => {
 
 const fetchUsers = async () => {
   try {
-    const response = await api.get('/users/options');
+    const response = await getCachedOptions('/users/options');
     users.value = response.data.data || response.data;
   } catch (error) {
     console.error('Error fetching users:', error);
@@ -476,7 +812,7 @@ const fetchUsers = async () => {
 
 const fetchPlans = async () => {
   try {
-    const response = await api.get('/content-plans/options');
+    const response = await getCachedOptions('/content-plans/options');
     plans.value = response.data.data || response.data;
   } catch (error) {
     console.error('Error fetching plans:', error);
@@ -521,7 +857,7 @@ watch(selectedUserId, () => {
 
 watch([
   deliveryFilter, reviewFilter, managerReviewFilter, 
-  publishStatusFilter, postTypeFilter, deadlineFromFilter, 
+  publishStatusFilter, postTypeFilter, roleFilter, quickTab, deadlineFromFilter, 
   deadlineToFilter, planFilter
 ], () => {
   currentPage.value = 1;
@@ -561,10 +897,10 @@ onBeforeUnmount(() => {
 
 .page-topline {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: 24px;
-  margin-bottom: 25px;
+  gap: 16px;
+  margin-bottom: 10px;
 }
 
 .page-intro { min-width: 0; }
@@ -572,16 +908,16 @@ onBeforeUnmount(() => {
 .eyebrow {
   display: inline-block;
   color: #76e8de;
-  font-size: 12px;
-  line-height: 1.5;
+  font-size: 11px;
+  line-height: 1.3;
   font-weight: 700;
   letter-spacing: .35px;
 }
 
 .page-topline h2 {
-  margin: 8px 0 5px;
+  margin: 2px 0 0;
   color: #f5f6ff;
-  font-size: clamp(26px, 2.5vw, 32px);
+  font-size: clamp(20px, 1.9vw, 24px);
   line-height: 1.25;
   font-weight: 800;
 }
@@ -669,12 +1005,12 @@ onBeforeUnmount(() => {
 
 .summary-strip {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 1px;
   overflow: hidden;
-  margin-bottom: 18px;
+  margin-bottom: 10px;
   border: 1px solid rgba(137, 153, 226, .13);
-  border-radius: 15px;
+  border-radius: 12px;
   background: rgba(137, 153, 226, .13);
 }
 
@@ -682,28 +1018,70 @@ onBeforeUnmount(() => {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 16px 18px;
+  gap: 10px;
+  padding: 9px 14px;
   background: rgba(21, 29, 73, .68);
 }
 
+.summary-strip > div.summary-alert {
+  background: rgba(127, 29, 29, 0.32);
+}
+
+.summary-strip > div.summary-review {
+  background: rgba(14, 116, 144, 0.25);
+}
+
 .summary-icon {
-  width: 38px;
-  height: 38px;
-  flex: 0 0 38px;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
   display: grid;
   place-items: center;
-  border-radius: 10px;
-  font-size: 19px;
+  border-radius: 9px;
+  font-size: 16px;
 }
 
 .teal { color: #7de8dc; background: rgba(93, 222, 209, .12); }
 .purple { color: #c994ff; background: rgba(180, 112, 255, .12); }
 .orange { color: #ffd166; background: rgba(255, 209, 102, .12); }
+.danger { color: #fca5a5; background: rgba(239, 68, 68, .18); }
+.warn { color: #fde68a; background: rgba(245, 158, 11, .18); }
+.info { color: #67e8f9; background: rgba(34, 211, 238, .16); }
+
+.outside-attention-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding: 9px 14px;
+  border-radius: 10px;
+  background: rgba(127, 29, 29, 0.26);
+  border: 1px solid rgba(248, 113, 113, 0.35);
+  color: #fecaca;
+  font-size: 12.5px;
+}
+
+.outside-attention-btn {
+  background: rgba(248, 113, 113, 0.22);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  color: #fff;
+  padding: 5px 12px;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.outside-attention-btn:hover {
+  background: rgba(248, 113, 113, 0.35);
+}
 
 .summary-strip small, .summary-strip strong { display: block; }
-.summary-strip small { color: #929dc8; font-size: 12px; line-height: 1.5; }
-.summary-strip strong { margin-top: 2px; color: #eef0ff; font-size: 24px; line-height: 1.2; }
+.summary-strip small { color: #929dc8; font-size: 11px; line-height: 1.3; }
+.summary-strip strong { margin-top: 1px; color: #eef0ff; font-size: 19px; line-height: 1.2; }
 
 /* شريط سعة اليوم المضغوط */
 .compact-capacity-strip {
@@ -711,12 +1089,12 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 10px;
   background: rgba(15, 23, 61, 0.7);
   border: 1px solid rgba(137, 153, 226, 0.18);
-  border-radius: 12px;
-  padding: 10px 16px;
-  margin-bottom: 18px;
+  border-radius: 10px;
+  padding: 6px 14px;
+  margin-bottom: 10px;
 }
 
 .cap-left {
@@ -1035,38 +1413,38 @@ onBeforeUnmount(() => {
 .filters-panel {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  margin-bottom: 20px;
+  gap: 8px;
+  margin-bottom: 12px;
   background: rgba(15, 22, 61, .65);
-  padding: 15px 18px;
-  border-radius: 14px;
+  padding: 10px 14px;
+  border-radius: 12px;
   border: 1px solid rgba(137, 153, 226, .13);
 }
 
 .filters-primary-row {
   display: grid;
-  grid-template-columns: minmax(220px, 1.4fr) repeat(3, minmax(150px, 1fr)) auto;
-  gap: 12px;
+  grid-template-columns: minmax(200px, 1.4fr) repeat(3, minmax(140px, 1fr)) auto;
+  gap: 8px;
   align-items: end;
 }
 
 .filters-advanced-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
-  gap: 12px;
-  padding-top: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+  gap: 8px;
+  padding-top: 8px;
   border-top: 1px solid rgba(137, 153, 226, .12);
 }
 
 .filter-group {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 3px;
 }
 
 .filter-group label {
   color: #c7cde8;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -1082,17 +1460,17 @@ onBeforeUnmount(() => {
 }
 
 .filter-toggle-btn {
-  min-height: 38px;
+  min-height: 33px;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 0 13px;
-  border-radius: 10px;
+  gap: 6px;
+  padding: 0 11px;
+  border-radius: 9px;
   border: 1px solid rgba(145, 160, 230, .24);
   background: rgba(6, 11, 37, .48);
   color: #dce2ff;
   font: inherit;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
@@ -1126,9 +1504,9 @@ onBeforeUnmount(() => {
 }
 
 .filter-reset-btn {
-  min-height: 38px;
-  padding: 0 12px;
-  border-radius: 10px;
+  min-height: 33px;
+  padding: 0 10px;
+  border-radius: 9px;
   border: 1px solid rgba(255, 107, 139, .3);
   background: rgba(255, 107, 139, .1);
   color: #ff94ab;
@@ -1157,9 +1535,9 @@ onBeforeUnmount(() => {
 }
 
 .small-select {
-  min-height: 38px;
-  padding: 0 10px;
-  font-size: 13px;
+  min-height: 33px;
+  padding: 0 9px;
+  font-size: 12.5px;
   width: 100%;
 }
 
@@ -1287,5 +1665,362 @@ input[type="date"].custom-select::-webkit-calendar-picker-indicator:hover {
   background: rgba(99, 102, 241, 0.2) !important;
   color: #a5b4fc !important;
   border: 1px solid rgba(99, 102, 241, 0.4) !important;
+}
+
+.objective-excerpt {
+  margin: 2px 0 4px;
+  font-size: 11px;
+  color: #cbd5e1;
+  line-height: 1.4;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.role-mediabuyer {
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.3);
+}
+
+.myrev-approved { color: #6ee7b7; font-weight: 700; }
+.myrev-rejected { color: #fca5a5; font-weight: 700; }
+.myrev-pending { color: #fcd34d; font-weight: 700; }
+
+.hours-est-muted {
+  color: #a7b6ff;
+  background: rgba(148, 163, 184, 0.1);
+  border-color: rgba(148, 163, 184, 0.25);
+}
+
+.delivery-rejected-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.rejection-reason-hint {
+  display: block;
+  max-width: 170px;
+  color: #fca5a5;
+  font-size: 10.5px;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* شريط التبويبات السريعة */
+.quick-tabs-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.qtab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: rgba(15, 22, 58, 0.72);
+  border: 1px solid rgba(137, 153, 226, 0.2);
+  color: #c7d2fe;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.qtab-btn:hover {
+  border-color: rgba(125, 232, 220, 0.45);
+  color: #fff;
+}
+
+.qtab-btn.active {
+  background: rgba(125, 232, 220, 0.16);
+  border-color: #7de8dc;
+  color: #7de8dc;
+}
+
+.qtab-btn.tab-danger:not(.active) {
+  border-color: rgba(248, 113, 113, 0.4);
+  color: #fecaca;
+}
+
+.qtab-btn.tab-danger.active {
+  background: rgba(239, 68, 68, 0.2);
+  border-color: #f87171;
+  color: #fecaca;
+}
+
+.qtab-btn.tab-info:not(.active) {
+  border-color: rgba(34, 211, 238, 0.35);
+  color: #a5f3fc;
+}
+
+.qtab-count {
+  padding: 1px 7px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.actions-cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.preview-btn {
+  min-height: 38px;
+  padding: 0 11px;
+  border-radius: 10px;
+  background: rgba(125, 232, 220, 0.12);
+  border: 1px solid rgba(125, 232, 220, 0.3);
+  color: #7de8dc;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.16s ease;
+}
+
+.preview-btn:hover {
+  background: rgba(125, 232, 220, 0.22);
+}
+
+/* مودال المعاينة السريعة */
+.preview-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  background: rgba(4, 7, 27, 0.85);
+  backdrop-filter: blur(8px);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+
+.preview-modal-card {
+  width: 100%;
+  max-width: 720px;
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(145deg, #161e56, #0c133a);
+  border: 1px solid rgba(146, 160, 233, 0.28);
+  border-radius: 20px;
+  color: #eef0ff;
+  font-family: 'Cairo', sans-serif;
+  box-shadow: 0 25px 70px rgba(0, 0, 0, 0.65);
+  overflow: hidden;
+}
+
+.pm-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 22px;
+  border-bottom: 1px solid rgba(137, 153, 226, 0.15);
+}
+
+.pm-eyebrow {
+  display: block;
+  font-size: 11.5px;
+  color: #7de8dc;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+
+.pm-header h3 {
+  margin: 0;
+  font-size: 18px;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.urgent-inline-pill {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: rgba(239, 68, 68, 0.22);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  color: #fecaca;
+}
+
+.pm-close {
+  background: transparent;
+  border: none;
+  color: #9aa4cf;
+  font-size: 26px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.pm-loading {
+  padding: 40px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: #a7b6ff;
+}
+
+.pm-body {
+  padding: 18px 22px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.pm-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(6, 11, 38, 0.55);
+  border: 1px solid rgba(137, 153, 226, 0.16);
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+.pm-meta-row strong {
+  color: #7de8dc;
+}
+
+.pm-rejections-box {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(127, 29, 29, 0.25);
+  border: 1px solid rgba(248, 113, 113, 0.38);
+}
+
+.pm-rejections-box h4 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: #fecaca;
+}
+
+.pm-rej-item {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(8, 13, 41, 0.65);
+  margin-bottom: 6px;
+}
+
+.pm-rej-item:last-child {
+  margin-bottom: 0;
+}
+
+.pm-rej-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+  font-size: 11px;
+}
+
+.pm-rej-scope {
+  padding: 1px 7px;
+  border-radius: 5px;
+  background: rgba(239, 68, 68, 0.25);
+  color: #fecaca;
+  font-weight: 800;
+}
+
+.pm-rej-by {
+  color: #fde68a;
+  font-weight: 700;
+}
+
+.pm-rej-item p {
+  margin: 0;
+  font-size: 12.5px;
+  color: #f1f5f9;
+  white-space: pre-line;
+}
+
+.pm-fields-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pm-field-box {
+  padding: 10px 14px;
+  border-radius: 11px;
+  background: rgba(6, 11, 38, 0.45);
+  border: 1px solid rgba(137, 153, 226, 0.14);
+}
+
+.pm-field-box label {
+  display: block;
+  font-size: 11px;
+  font-weight: 800;
+  color: #7de8dc;
+  margin-bottom: 4px;
+}
+
+.pm-field-box p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #eef2ff;
+  white-space: pre-line;
+}
+
+.pm-inline-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+  color: #dbe4ff;
+}
+
+.pm-link-row {
+  display: flex;
+  gap: 8px;
+  font-size: 12px;
+  margin-top: 4px;
+  word-break: break-all;
+}
+
+.pm-link-val {
+  color: #93c5fd;
+}
+
+.pm-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 14px 22px;
+  border-top: 1px solid rgba(137, 153, 226, 0.15);
+}
+
+.pm-footer .secondary-btn {
+  background: rgba(10, 16, 47, 0.55);
+  color: #eef0ff;
+  border: 1px solid rgba(137, 153, 226, 0.24);
+  padding: 8px 16px;
+  border-radius: 10px;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
 }
 </style>

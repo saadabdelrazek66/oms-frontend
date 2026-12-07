@@ -1,5 +1,6 @@
 import { computed, nextTick, ref } from 'vue'
 import api from '@/axios'
+import { getCachedOptions } from '@/utils/optionsCache'
 import { useAuthStore } from '@/stores/authStore'
 import { usePermissions } from '@/composables/usePermissions'
 import { useNotificationTemplates } from '@/composables/useNotificationTemplates'
@@ -158,7 +159,7 @@ export function useSpreadsheetBoard(planId, callbacks = {}) {
       planCategories.value = cachedPlanCategories
     }
     try {
-      const res = await api.get('/plan-categories/options')
+      const res = await getCachedOptions('/plan-categories/options')
       const data = res.data?.data || res.data || []
       planCategories.value = data
       cachedPlanCategories = data
@@ -182,7 +183,7 @@ export function useSpreadsheetBoard(planId, callbacks = {}) {
       return
     }
     try {
-      const res = await api.get('/users/options')
+      const res = await getCachedOptions('/users/options')
       const data = res.data.data || []
       allUsers.value = data
       cachedUsers = data

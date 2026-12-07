@@ -1,4 +1,5 @@
 import api from '@/axios'
+import { getCachedOptions } from '@/utils/optionsCache'
 
 export const pricingApi = {
   getMeta: () => api.get('/pricing/meta'),
@@ -12,7 +13,7 @@ export const pricingApi = {
 
   // Services Catalog
   getServices: (params = {}) => api.get('/pricing/services', { params }),
-  getServiceOptions: () => api.get('/pricing/services/options'),
+  getServiceOptions: () => getCachedOptions('/pricing/services/options'),
   createService: (payload) => api.post('/pricing/services', payload),
   updateService: (id, payload) => api.put(`/pricing/services/${id}`, payload),
   deleteService: (id) => api.delete(`/pricing/services/${id}`),
@@ -33,6 +34,6 @@ export const pricingApi = {
   deleteQuotation: (id) => api.delete(`/pricing/quotations/${id}`),
 
   // Shared Lookups
-  getClientOptions: () => api.get('/clients/options'),
+  getClientOptions: () => getCachedOptions('/clients/options'),
   getPublicSettings: () => api.get('/settings/public'),
 }

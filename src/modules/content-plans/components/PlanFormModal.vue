@@ -198,16 +198,57 @@
               </div>
             </div>
 
-            <div class="form-grid">
-              <div class="form-group" :class="{ 'has-field-error': fieldErrors.start_date }">
-                <label>تاريخ بداية الخطة <span class="text-red">*</span></label>
-                <input v-model="form.start_date" type="date" required @input="clearFieldError('start_date')" />
-                <span v-if="fieldErrors.start_date" class="field-error-msg">{{ fieldErrors.start_date }}</span>
+            <div class="plan-period-box">
+              <div class="period-box-top">
+                <div class="period-box-title">
+                  <span>📅</span>
+                  <strong>فترة الخطة</strong>
+                </div>
+                <label class="custom-cb period-toggle-cb">
+                  <input v-model="useCustomDates" type="checkbox" @change="onCustomDatesToggle" />
+                  <span class="cb-text">تحديد تاريخ محدد (من - إلى)</span>
+                </label>
               </div>
-              <div class="form-group" :class="{ 'has-field-error': fieldErrors.end_date }">
-                <label>تاريخ نهاية الخطة <span class="text-red">*</span></label>
-                <input v-model="form.end_date" type="date" required @input="clearFieldError('end_date')" />
-                <span v-if="fieldErrors.end_date" class="field-error-msg">{{ fieldErrors.end_date }}</span>
+
+              <div v-if="!useCustomDates" class="period-month-mode">
+                <div class="form-grid">
+                  <div class="form-group" :class="{ 'has-field-error': fieldErrors.start_date }">
+                    <label>الشهر <span class="text-red">*</span></label>
+                    <select v-model.number="selectedMonth" @change="applyMonthRangeToForm">
+                      <option v-for="m in ARABIC_MONTH_OPTIONS" :key="m.value" :value="m.value">
+                        {{ m.label }}
+                      </option>
+                    </select>
+                  </div>
+                  <div class="form-group" :class="{ 'has-field-error': fieldErrors.end_date }">
+                    <label>السنة <span class="text-red">*</span></label>
+                    <select v-model.number="selectedYear" @change="applyMonthRangeToForm">
+                      <option v-for="yr in selectableYears" :key="yr" :value="yr">{{ yr }}</option>
+                    </select>
+                  </div>
+                </div>
+                <div v-if="form.start_date && form.end_date" class="period-preview-pill">
+                  <span>النطاق التلقائي ({{ selectedMonthRangeLabel }}):</span>
+                  <strong dir="ltr">{{ form.start_date }}</strong>
+                  <span>←</span>
+                  <strong dir="ltr">{{ form.end_date }}</strong>
+                </div>
+                <span v-if="fieldErrors.start_date || fieldErrors.end_date" class="field-error-msg">
+                  {{ fieldErrors.start_date || fieldErrors.end_date }}
+                </span>
+              </div>
+
+              <div v-else class="form-grid">
+                <div class="form-group" :class="{ 'has-field-error': fieldErrors.start_date }">
+                  <label>تاريخ بداية الخطة <span class="text-red">*</span></label>
+                  <input v-model="form.start_date" type="date" required @input="clearFieldError('start_date')" />
+                  <span v-if="fieldErrors.start_date" class="field-error-msg">{{ fieldErrors.start_date }}</span>
+                </div>
+                <div class="form-group" :class="{ 'has-field-error': fieldErrors.end_date }">
+                  <label>تاريخ نهاية الخطة <span class="text-red">*</span></label>
+                  <input v-model="form.end_date" type="date" required @input="clearFieldError('end_date')" />
+                  <span v-if="fieldErrors.end_date" class="field-error-msg">{{ fieldErrors.end_date }}</span>
+                </div>
               </div>
             </div>
 
@@ -222,6 +263,18 @@
                 />
                 <span v-if="fieldErrors.planned_delivery_date" class="field-error-msg">
                   {{ fieldErrors.planned_delivery_date }}
+                </span>
+                <span
+                  v-else-if="isFinalInGrace"
+                  class="grace-hint grace-hint--active"
+                >
+                  ⏳ ضمن فترة السماح (5 أيام من إنشاء الخطة حتى {{ graceWindow.maxDateStr }})
+                </span>
+                <span v-else-if="graceWindow?.hasGracePeriod" class="grace-hint">
+                  متاح التسليم بسماح 5 أيام من الإنشاء حتى {{ graceWindow.maxDateStr }}
+                </span>
+                <span v-else-if="graceWindow" class="grace-hint">
+                  الخطة قبل موعدها بفترة كافية: التسليم قبل بداية الخطة (حتى {{ graceWindow.maxDateStr }})
                 </span>
               </div>
               <div class="form-group toggle-group">
@@ -256,6 +309,12 @@
                 />
                 <span v-if="fieldErrors.planned_review_date" class="field-error-msg">
                   {{ fieldErrors.planned_review_date }}
+                </span>
+                <span
+                  v-else-if="isReviewInGrace"
+                  class="grace-hint grace-hint--active"
+                >
+                  ⏳ ضمن فترة السماح (5 أيام من إنشاء الخطة)
                 </span>
               </div>
             </div>
@@ -376,8 +435,14 @@ import { computed, nextTick, reactive, ref, watch } from 'vue'
 import alertService from '@/services/alertService'
 import { contentPlansApi } from '../api/contentPlansApi'
 import {
+  ARABIC_MONTH_OPTIONS,
   availableBriefFields,
+  detectExactMonthRange,
   formatHours,
+  getDeliveryGraceWindow,
+  getMonthDateRange,
+  isWithinDeliveryGracePeriod,
+  PLAN_DELIVERY_GRACE_DAYS,
   toDatetimeLocal,
   translateValidationError,
   validateManagerPlanForm,
@@ -400,6 +465,45 @@ const modalErrors = ref([])
 const fieldErrors = reactive({})
 const modalContentRef = ref(null)
 const previousPlanType = ref('')
+const nowDate = new Date()
+const useCustomDates = ref(false)
+const selectedMonth = ref(nowDate.getMonth() + 1)
+const selectedYear = ref(nowDate.getFullYear())
+
+const selectableYears = computed(() => {
+  const base = new Date().getFullYear()
+  const years = new Set([base - 1, base, base + 1, base + 2])
+  if (selectedYear.value) years.add(Number(selectedYear.value))
+  return Array.from(years).sort((a, b) => a - b)
+})
+
+const planReferenceDate = computed(() => props.editingPlan?.created_at || null)
+
+const selectedMonthRangeLabel = computed(
+  () => getMonthDateRange(selectedYear.value, selectedMonth.value)?.labelAr || '',
+)
+
+const graceWindow = computed(() =>
+  getDeliveryGraceWindow(form.start_date, planReferenceDate.value, PLAN_DELIVERY_GRACE_DAYS),
+)
+
+const isFinalInGrace = computed(() =>
+  isWithinDeliveryGracePeriod(
+    form.start_date,
+    form.planned_delivery_date,
+    planReferenceDate.value,
+    PLAN_DELIVERY_GRACE_DAYS,
+  ),
+)
+
+const isReviewInGrace = computed(() =>
+  isWithinDeliveryGracePeriod(
+    form.start_date,
+    form.planned_review_date,
+    planReferenceDate.value,
+    PLAN_DELIVERY_GRACE_DAYS,
+  ),
+)
 
 const form = reactive({
   client_id: '',
@@ -429,13 +533,38 @@ const clearAllErrors = () => {
   Object.keys(fieldErrors).forEach((k) => delete fieldErrors[k])
 }
 
+const applyMonthRangeToForm = () => {
+  const range = getMonthDateRange(selectedYear.value, selectedMonth.value)
+  if (!range) return
+  form.start_date = range.start_date
+  form.end_date = range.end_date
+  clearFieldError('start_date')
+  clearFieldError('end_date')
+}
+
+const onCustomDatesToggle = () => {
+  if (!useCustomDates.value) {
+    if (form.start_date) {
+      const parsed = detectExactMonthRange(form.start_date, form.end_date || form.start_date)
+      selectedYear.value = parsed.year
+      selectedMonth.value = parsed.month
+    }
+    applyMonthRangeToForm()
+  }
+}
+
 const resetForm = () => {
   previousPlanType.value = ''
+  const now = new Date()
+  useCustomDates.value = false
+  selectedYear.value = now.getFullYear()
+  selectedMonth.value = now.getMonth() + 1
+  const initialRange = getMonthDateRange(selectedYear.value, selectedMonth.value)
   Object.assign(form, {
     client_id: '',
     plan_type: '',
-    start_date: '',
-    end_date: '',
+    start_date: initialRange?.start_date || '',
+    end_date: initialRange?.end_date || '',
     requires_review: true,
     planned_delivery_date: '',
     planned_review_date: '',
@@ -466,11 +595,18 @@ watch(
 
     if (plan) {
       previousPlanType.value = plan.plan_type || ''
+      const cleanStart = plan.start_date ? plan.start_date.split('T')[0].split(' ')[0] : ''
+      const cleanEnd = plan.end_date ? plan.end_date.split('T')[0].split(' ')[0] : ''
+      const detected = detectExactMonthRange(cleanStart, cleanEnd)
+      useCustomDates.value = !detected.isFullMonth
+      selectedYear.value = detected.year
+      selectedMonth.value = detected.month
+
       Object.assign(form, {
         client_id: plan.client_id,
         plan_type: plan.plan_type,
-        start_date: plan.start_date ? plan.start_date.split('T')[0].split(' ')[0] : '',
-        end_date: plan.end_date ? plan.end_date.split('T')[0].split(' ')[0] : '',
+        start_date: cleanStart,
+        end_date: cleanEnd,
         requires_review: Boolean(plan.requires_review),
         planned_delivery_date: toDatetimeLocal(plan.planned_delivery_date),
         planned_review_date: toDatetimeLocal(plan.planned_review_date),
@@ -637,7 +773,7 @@ const savePlan = async () => {
     return
   }
 
-  const validation = validateManagerPlanForm(form)
+  const validation = validateManagerPlanForm(form, planReferenceDate.value)
   if (!validation.isValid) {
     modalErrors.value = validation.errors
     Object.assign(fieldErrors, validation.fieldErrors)
@@ -716,3 +852,66 @@ const savePlan = async () => {
   }
 }
 </script>
+
+<style scoped>
+.plan-period-box {
+  background: rgba(15, 23, 42, 0.45);
+  border: 1px solid rgba(135, 155, 230, 0.16);
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+}
+
+.period-box-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.period-box-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #e2e8f0;
+  font-size: 13.5px;
+}
+
+.period-toggle-cb {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  color: #7dd3fc;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.period-preview-pill {
+  margin-top: 6px;
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  color: #bae6fd;
+  font-size: 12px;
+}
+
+.grace-hint {
+  display: block;
+  margin-top: 5px;
+  font-size: 11.5px;
+  color: #94a3b8;
+}
+
+.grace-hint--active {
+  color: #fcd34d;
+  font-weight: 600;
+}
+</style>

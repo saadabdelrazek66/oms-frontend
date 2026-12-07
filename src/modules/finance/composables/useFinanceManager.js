@@ -1,6 +1,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import api from '@/axios'
+import { getCachedOptions } from '@/utils/optionsCache'
 import { can } from '@/utils/permissions'
 import alertService from '@/services/alertService'
 import { formatLocalMonth } from '../utils/financeHelpers'
@@ -171,8 +172,8 @@ export function useFinanceManager() {
     usersClientsPromise = (async () => {
       try {
         const [usersRes, clientsRes] = await Promise.allSettled([
-          api.get('/users/options', { params: { with_salary: 1 } }),
-          api.get('/clients/options'),
+          getCachedOptions('/users/options', { params: { with_salary: 1 } }),
+          getCachedOptions('/clients/options'),
         ])
         if (usersRes.status === 'fulfilled') {
           users.value = usersRes.value.data?.data || usersRes.value.data || []

@@ -138,3 +138,26 @@ export function getWorkloadFillClass(hours = 0, maxCapacity = 8) {
   if (h >= max * 0.85) return 'fill-orange';
   return 'fill-green';
 }
+
+/**
+ * Format a Date object into local YYYY-MM-DD without UTC timezone drift.
+ */
+export function getLocalDateString(date = new Date()) {
+  const d = date instanceof Date ? date : new Date(date);
+  if (Number.isNaN(d.getTime())) return '';
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+/**
+ * Format YYYY-MM-DD into a compact Arabic day/month string (e.g. "8 ديسمبر").
+ */
+export function formatShortArabicDate(dateStr) {
+  if (!dateStr) return '';
+  const parts = String(dateStr).split('-').map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return dateStr;
+  const d = new Date(parts[0], parts[1] - 1, parts[2]);
+  return d.toLocaleDateString('ar-EG', { day: 'numeric', month: 'short' });
+}

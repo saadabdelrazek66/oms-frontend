@@ -1,5 +1,6 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
+import { invalidateOptionsCache } from '../utils/optionsCache'
 
 const STORAGE_KEYS = ['token', 'role', 'user_id', 'user']
 
@@ -105,6 +106,7 @@ export const useAuthStore = defineStore('auth', () => {
     storedRole.value = ''
     user.value = null
     clearAuthStorage()
+    invalidateOptionsCache()
   }
 
   async function refreshUser(apiClient) {

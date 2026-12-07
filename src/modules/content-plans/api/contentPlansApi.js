@@ -1,20 +1,32 @@
 import api from '@/axios'
+import { getCachedOptions, invalidateOptionsCache } from '@/utils/optionsCache'
 
 export const contentPlansApi = {
   list(paramsString) {
     return api.get(`/content-plans?${paramsString}`)
   },
-  create(payload) {
-    return api.post('/content-plans', payload)
+  show(id) {
+    return api.get(`/content-plans/${id}`)
   },
-  update(id, payload) {
-    return api.put(`/content-plans/${id}`, payload)
+  async create(payload) {
+    const res = await api.post('/content-plans', payload)
+    invalidateOptionsCache('/content-plans/options')
+    return res
   },
-  remove(id) {
-    return api.delete(`/content-plans/${id}`)
+  async update(id, payload) {
+    const res = await api.put(`/content-plans/${id}`, payload)
+    invalidateOptionsCache('/content-plans/options')
+    return res
   },
-  duplicate(id, payload) {
-    return api.post(`/content-plans/${id}/duplicate`, payload)
+  async remove(id) {
+    const res = await api.delete(`/content-plans/${id}`)
+    invalidateOptionsCache('/content-plans/options')
+    return res
+  },
+  async duplicate(id, payload) {
+    const res = await api.post(`/content-plans/${id}/duplicate`, payload)
+    invalidateOptionsCache('/content-plans/options')
+    return res
   },
   approve(id) {
     return api.post(`/content-plans/${id}/approve`)
@@ -45,12 +57,12 @@ export const contentPlansApi = {
     return api.delete(`/follow-ups/${followUpId}`)
   },
   fetchUsers() {
-    return api.get('/users/options')
+    return getCachedOptions('/users/options')
   },
   fetchPlanCategories() {
-    return api.get('/plan-categories/options')
+    return getCachedOptions('/plan-categories/options')
   },
   fetchClients() {
-    return api.get('/clients/options', { params: { with_group_links: 1 } })
+    return getCachedOptions('/clients/options', { params: { with_group_links: 1 } })
   },
 }

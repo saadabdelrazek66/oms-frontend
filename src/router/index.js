@@ -1,16 +1,4 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import LoginView from '../views/LoginView.vue'
-import DashboardLayout from '../layouts/DashboardLayout.vue'
-import ManagerDashboard from '../views/ManagerDashboard.vue'
-import EmployeeDashboard from '../views/EmployeeDashboard.vue'
-import UsersManagement from '../views/UsersManagement.vue'
-import ClientsManager from '../views/ClientsManager.vue'
-import DepartmentsManager from '../views/DepartmentsManager.vue'
-import ContentPlans from '../views/ContentPlans.vue'
-import ClientVault from '../views/ClientVault.vue'
-import PlanBoardsList from '../views/PlanBoardsList.vue'
-import SpreadsheetBoard from '../views/SpreadsheetBoard.vue'
-import SystemLogs from '../views/SystemLogs.vue'
 import { canManageAccounts, canManagePlans, can, canAny } from '../utils/permissions'
 import { useAuthStore } from '../stores/authStore'
 
@@ -20,54 +8,54 @@ const router = createRouter({
     {
       path: '/',
       name: 'login',
-      component: LoginView,
+      component: () => import('../views/LoginView.vue'),
     },
     {
       path: '/app',
-      component: DashboardLayout,
+      component: () => import('../layouts/DashboardLayout.vue'),
       meta: { requiresAuth: true },
       children: [
         {
           path: '/manager/dashboard',
           name: 'manager-dashboard',
-          component: ManagerDashboard,
+          component: () => import('../views/ManagerDashboard.vue'),
           meta: { role: 'manager', title: 'الرئيسية' },
         },
         {
           path: '/manager/departments',
           name: 'manager-departments',
-          component: DepartmentsManager,
+          component: () => import('../views/DepartmentsManager.vue'),
           meta: { permission: 'departments.view' },
         },
         {
           path: '/manager/users',
           name: 'manager-users',
-          component: UsersManagement,
+          component: () => import('../views/UsersManagement.vue'),
           meta: { permission: 'users.view' },
         },
         {
           path: '/employee/dashboard',
           name: 'employee-dashboard',
-          component: EmployeeDashboard,
+          component: () => import('../views/EmployeeDashboard.vue'),
           meta: { role: 'employee', title: 'الرئيسية' },
         },
         {
           path: '/manager/clients',
           alias: '/clients',
           name: 'manager-clients',
-          component: ClientsManager,
+          component: () => import('../views/ClientsManager.vue'),
           meta: { permission: 'clients.view' },
         },
         {
           path: '/content-plans',
           name: 'content-plans',
-          component: ContentPlans,
+          component: () => import('../views/ContentPlans.vue'),
           meta: { permission: 'plans.view' },
         },
         {
           path: '/app/client-vault',
           name: 'ClientVault',
-          component: ClientVault,
+          component: () => import('../views/ClientVault.vue'),
           meta: { requiresAuth: true, permission: 'vault.view' },
         },
         {
@@ -116,13 +104,13 @@ const router = createRouter({
         {
           path: '/plan-contents',
           name: 'PlanContents',
-          component: PlanBoardsList,
+          component: () => import('../views/PlanBoardsList.vue'),
           meta: { permission: 'posts.view' },
         },
         {
           path: '/plan-board/:id',
           name: 'PlanBoard',
-          component: SpreadsheetBoard,
+          component: () => import('../views/SpreadsheetBoard.vue'),
           meta: { permission: 'posts.view' },
         },
         {
@@ -159,7 +147,7 @@ const router = createRouter({
         {
           path: '/system-logs',
           name: 'SystemLogs',
-          component: SystemLogs,
+          component: () => import('../views/SystemLogs.vue'),
           meta: {
             requiresAuth: true,
             permission: 'logs.view',

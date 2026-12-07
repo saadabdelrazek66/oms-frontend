@@ -1,125 +1,365 @@
-import { computed, onUnmounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { attendanceApi } from '../api/attendanceApi'
+import { getStoredWebAuthnCredentialId, verifyDevicePasskey } from '../utils/deviceAndGeo'
+import { extractApiErrors, validatePresenceChallenge } from '../validation/attendanceValidator'
+import { useBrowserNotifications } from '@/modules/subscriptions/composables/useBrowserNotifications'
+
+// Shared singleton state so monitoring & presence alerts persist across all pages
+const statusData = ref(null)
+const pendingCheck = ref(null)
+const nowTickMs = ref(Date.now())
+const isInlineAlertMounted = ref(false)
+const soundEnabled = ref(true)
+
+let heartbeatTimer = null
+let countdownTimer = null
+let reminderTimer = null
+let lastInteractionMs = Date.now()
+let lastStatusFetchMs = 0
+let lastAlertedCheckId = null
+let activeTrackingAttached = false
+let audioCtx = null
+let originalDocTitle = null
+
+const getAudioContext = () => {
+  if (typeof window === 'undefined') return null
+  const Ctx = window.AudioContext || window.webkitAudioContext
+  if (!Ctx) return null
+  if (!audioCtx) {
+    audioCtx = new Ctx()
+  }
+  return audioCtx
+}
+
+/**
+ * Resume/unlock browser AudioContext on user gesture so delayed presence checks can chime reliably.
+ */
+export const unlockPresenceAudio = () => {
+  try {
+    const ctx = getAudioContext()
+    if (ctx && ctx.state === 'suspended') {
+      ctx.resume().catch(() => {})
+    }
+  } catch {
+    // Non-blocking
+  }
+}
+
+/**
+ * Play a clean synthesized 3-tone alert chime using Web Audio API (no external audio asset required).
+ */
+export const playPresenceAlertChime = () => {
+  if (!soundEnabled.value) return false
+  try {
+    const ctx = getAudioContext()
+    if (!ctx) return false
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {})
+    }
+
+    const playTone = (freq, startOffset, duration = 0.16) => {
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.type = 'triangle'
+      osc.frequency.setValueAtTime(freq, ctx.currentTime + startOffset)
+
+      gain.gain.setValueAtTime(0.0001, ctx.currentTime + startOffset)
+      gain.gain.exponentialRampToValueAtTime(0.22, ctx.currentTime + startOffset + 0.02)
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + startOffset + duration)
+
+      osc.connect(gain)
+      gain.connect(ctx.destination)
+      osc.start(ctx.currentTime + startOffset)
+      osc.stop(ctx.currentTime + startOffset + duration + 0.02)
+    }
+
+    // Two gentle ascending chimes: D5 -> A5 -> D6
+    ;[0, 0.45].forEach((cycleOffset) => {
+      playTone(587.33, cycleOffset + 0.0)
+      playTone(880.0, cycleOffset + 0.12)
+      playTone(1174.66, cycleOffset + 0.24, 0.24)
+    })
+
+    return true
+  } catch {
+    return false
+  }
+}
+
+const restoreDocumentTitle = () => {
+  if (typeof document !== 'undefined' && originalDocTitle !== null) {
+    document.title = originalDocTitle
+    originalDocTitle = null
+  }
+}
+
+const clearReminderTimer = () => {
+  if (reminderTimer) {
+    clearTimeout(reminderTimer)
+    reminderTimer = null
+  }
+}
+
+const updateDocumentTitleForCheck = (secondsLeft) => {
+  if (typeof document === 'undefined') return
+  if (pendingCheck.value && secondsLeft > 0) {
+    if (originalDocTitle === null) {
+      originalDocTitle = document.title
+    }
+    const m = String(Math.floor(secondsLeft / 60)).padStart(2, '0')
+    const s = String(secondsLeft % 60).padStart(2, '0')
+    document.title = `🔔 تحقق تواجد (${m}:${s})`
+  } else {
+    restoreDocumentTitle()
+  }
+}
+
+const triggerAlertEffectsForCheck = (check) => {
+  if (!check || !check.id) return
+  if (lastAlertedCheckId === check.id) return
+
+  const expiresMs = check.expires_at ? new Date(check.expires_at).getTime() : 0
+  const secondsLeft = Math.max(0, Math.floor((expiresMs - Date.now()) / 1000))
+  if (secondsLeft <= 0) return
+
+  lastAlertedCheckId = check.id
+  playPresenceAlertChime()
+  updateDocumentTitleForCheck(secondsLeft)
+
+  clearReminderTimer()
+  reminderTimer = setTimeout(() => {
+    if (pendingCheck.value?.id === check.id) {
+      const remSec = Math.max(0, Math.floor((new Date(check.expires_at).getTime() - Date.now()) / 1000))
+      if (remSec > 5) {
+        playPresenceAlertChime()
+      }
+    }
+  }, 45000)
+
+  const { isGranted, showBrowserNotification } = useBrowserNotifications()
+  if (isGranted.value) {
+    showBrowserNotification({
+      title: '🔔 تحقق تواجد عشوائي مباشر',
+      body: `الرمز: ${check.challenge_code} — يرجى تأكيد تواجدك قبل انتهاء المهلة.`,
+      tag: `attendance-presence-${check.id}`,
+      requireInteraction: true,
+    })
+  }
+}
+
+const markActivity = () => {
+  lastInteractionMs = Date.now()
+  unlockPresenceAudio()
+}
+
+let focusCheckHandler = null
+
+const attachActivityListeners = () => {
+  if (activeTrackingAttached || typeof window === 'undefined') return
+  window.addEventListener('mousemove', markActivity, { passive: true })
+  window.addEventListener('keydown', markActivity, { passive: true })
+  window.addEventListener('click', markActivity, { passive: true })
+  window.addEventListener('scroll', markActivity, { passive: true })
+
+  focusCheckHandler = () => {
+    if (typeof document !== 'undefined' && document.hidden) return
+    refreshStatusIfStale(20000)
+  }
+  window.addEventListener('focus', focusCheckHandler)
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', focusCheckHandler)
+  }
+
+  activeTrackingAttached = true
+}
+
+const detachActivityListeners = () => {
+  if (!activeTrackingAttached || typeof window === 'undefined') return
+  window.removeEventListener('mousemove', markActivity)
+  window.removeEventListener('keydown', markActivity)
+  window.removeEventListener('click', markActivity)
+  window.removeEventListener('scroll', markActivity)
+  if (focusCheckHandler) {
+    window.removeEventListener('focus', focusCheckHandler)
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', focusCheckHandler)
+    }
+    focusCheckHandler = null
+  }
+  activeTrackingAttached = false
+}
+
+const stopTimers = () => {
+  if (heartbeatTimer) {
+    clearInterval(heartbeatTimer)
+    heartbeatTimer = null
+  }
+  if (countdownTimer) {
+    clearInterval(countdownTimer)
+    countdownTimer = null
+  }
+  clearReminderTimer()
+  restoreDocumentTitle()
+  detachActivityListeners()
+}
+
+const setPendingCheckState = (check) => {
+  pendingCheck.value = check || null
+  if (check && check.id) {
+    triggerAlertEffectsForCheck(check)
+  } else {
+    lastAlertedCheckId = null
+    clearReminderTimer()
+    restoreDocumentTitle()
+  }
+}
+
+const sendHeartbeat = async () => {
+  const rec = statusData.value?.record
+  if (!rec?.check_in_at || rec?.check_out_at) return
+
+  const idleSeconds = Math.max(0, Math.floor((Date.now() - lastInteractionMs) / 1000))
+  const idleThresholdSec = Number(statusData.value?.policy?.idle_threshold_minutes || 10) * 60
+  const isActive = !document.hidden && idleSeconds < idleThresholdSec
+
+  try {
+    const res = await attendanceApi.heartbeat({
+      is_active: isActive,
+      idle_seconds: idleSeconds,
+    })
+    const payload = res.data?.data
+    if (payload?.record && statusData.value) {
+      statusData.value = {
+        ...statusData.value,
+        record: { ...statusData.value.record, ...payload.record },
+        pending_presence_check: payload.active_pending_check || null,
+      }
+    }
+    setPendingCheckState(payload?.active_pending_check || null)
+  } catch {
+    // Non-blocking background heartbeat
+  }
+}
+
+const syncMonitorFromStatus = (context) => {
+  statusData.value = context
+  lastStatusFetchMs = Date.now()
+  setPendingCheckState(context?.pending_presence_check || null)
+
+  const rec = context?.record
+  const isShiftActive = Boolean(rec?.check_in_at && !rec?.check_out_at)
+
+  if (!isShiftActive) {
+    stopTimers()
+    return
+  }
+
+  attachActivityListeners()
+
+  const intervalSec = Math.max(30, Number(context?.policy?.heartbeat_interval_seconds || 300))
+  if (!heartbeatTimer) {
+    heartbeatTimer = setInterval(sendHeartbeat, intervalSec * 1000)
+  }
+
+  if (!countdownTimer) {
+    countdownTimer = setInterval(() => {
+      nowTickMs.value = Date.now()
+      if (pendingCheck.value?.expires_at) {
+        const left = Math.max(0, Math.floor((new Date(pendingCheck.value.expires_at).getTime() - nowTickMs.value) / 1000))
+        updateDocumentTitleForCheck(left)
+      }
+    }, 1000)
+  }
+}
+
+const fetchGlobalMyStatus = async () => {
+  try {
+    const res = await attendanceApi.getMyStatus()
+    const payload = res.data?.data
+    if (payload) {
+      syncMonitorFromStatus(payload)
+    }
+    return payload
+  } catch {
+    return null
+  }
+}
+
+const refreshStatusIfStale = (maxAgeMs = 25000) => {
+  if (Date.now() - lastStatusFetchMs < maxAgeMs) return
+  fetchGlobalMyStatus()
+}
 
 /**
  * Tracks browser activity (mouse/keyboard/scroll/visibility) during an active shift,
- * dispatches periodic heartbeats, and surfaces live random presence checks.
+ * dispatches periodic heartbeats, and surfaces live audible + global presence checks.
  */
 export function useAttendanceMonitor() {
-  const statusData = ref(null)
-  const pendingCheck = ref(null)
-  const nowTickMs = ref(Date.now())
-
-  let heartbeatTimer = null
-  let countdownTimer = null
-  let lastInteractionMs = Date.now()
-  let activeTrackingAttached = false
-
-  const markActivity = () => {
-    lastInteractionMs = Date.now()
-  }
-
-  const attachActivityListeners = () => {
-    if (activeTrackingAttached || typeof window === 'undefined') return
-    window.addEventListener('mousemove', markActivity, { passive: true })
-    window.addEventListener('keydown', markActivity, { passive: true })
-    window.addEventListener('click', markActivity, { passive: true })
-    window.addEventListener('scroll', markActivity, { passive: true })
-    activeTrackingAttached = true
-  }
-
-  const detachActivityListeners = () => {
-    if (!activeTrackingAttached || typeof window === 'undefined') return
-    window.removeEventListener('mousemove', markActivity)
-    window.removeEventListener('keydown', markActivity)
-    window.removeEventListener('click', markActivity)
-    window.removeEventListener('scroll', markActivity)
-    activeTrackingAttached = false
-  }
-
-  const stopTimers = () => {
-    if (heartbeatTimer) {
-      clearInterval(heartbeatTimer)
-      heartbeatTimer = null
-    }
-    if (countdownTimer) {
-      clearInterval(countdownTimer)
-      countdownTimer = null
-    }
-    detachActivityListeners()
-  }
-
-  const sendHeartbeat = async () => {
-    const rec = statusData.value?.record
-    if (!rec?.check_in_at || rec?.check_out_at) return
-
-    const idleSeconds = Math.max(0, Math.floor((Date.now() - lastInteractionMs) / 1000))
-    const idleThresholdSec = Number(statusData.value?.policy?.idle_threshold_minutes || 10) * 60
-    const isActive = !document.hidden && idleSeconds < idleThresholdSec
-
-    try {
-      const res = await attendanceApi.heartbeat({
-        is_active: isActive,
-        idle_seconds: idleSeconds,
-      })
-      const payload = res.data?.data
-      if (payload?.record && statusData.value) {
-        statusData.value = {
-          ...statusData.value,
-          record: { ...statusData.value.record, ...payload.record },
-          pending_presence_check: payload.active_pending_check || null,
-        }
-      }
-      pendingCheck.value = payload?.active_pending_check || null
-    } catch {
-      // Non-blocking background heartbeat
-    }
-  }
-
-  const syncMonitorFromStatus = (context) => {
-    statusData.value = context
-    pendingCheck.value = context?.pending_presence_check || null
-
-    const rec = context?.record
-    const isShiftActive = Boolean(rec?.check_in_at && !rec?.check_out_at)
-
-    if (!isShiftActive) {
-      stopTimers()
-      return
-    }
-
-    attachActivityListeners()
-
-    const intervalSec = Math.max(30, Number(context?.policy?.heartbeat_interval_seconds || 300))
-    if (!heartbeatTimer) {
-      heartbeatTimer = setInterval(sendHeartbeat, intervalSec * 1000)
-    }
-
-    if (!countdownTimer) {
-      countdownTimer = setInterval(() => {
-        nowTickMs.value = Date.now()
-      }, 1000)
-    }
-  }
-
   const pendingCheckSecondsLeft = computed(() => {
     if (!pendingCheck.value?.expires_at) return 0
     const expires = new Date(pendingCheck.value.expires_at).getTime()
     return Math.max(0, Math.floor((expires - nowTickMs.value) / 1000))
   })
 
+  const formattedCountdown = computed(() => {
+    const sec = pendingCheckSecondsLeft.value
+    const m = String(Math.floor(sec / 60)).padStart(2, '0')
+    const s = String(sec % 60).padStart(2, '0')
+    return `${m}:${s}`
+  })
+
   const isOnBreak = computed(() => Boolean(statusData.value?.active_break && !statusData.value?.active_break?.ended_at))
 
-  onUnmounted(stopTimers)
+  const respondToActiveCheck = async (challengeCode) => {
+    if (!pendingCheck.value) {
+      return { ok: false, message: 'لا يوجد تحقق تواجد نشط حالياً.' }
+    }
+
+    const cErr = validatePresenceChallenge(challengeCode)
+    if (cErr) {
+      return { ok: false, fieldError: cErr, message: cErr }
+    }
+
+    try {
+      let webauthnVerified = false
+      if (statusData.value?.work_type === 'remote' && statusData.value?.policy?.require_webauthn_for_remote) {
+        webauthnVerified = await verifyDevicePasskey(getStoredWebAuthnCredentialId())
+      }
+
+      const res = await attendanceApi.respondPresenceCheck(pendingCheck.value.id, {
+        challenge_code: String(challengeCode || '').trim().toUpperCase(),
+        webauthn_verified: webauthnVerified,
+      })
+
+      await fetchGlobalMyStatus()
+      return { ok: true, message: res.data?.message || 'تم تأكيد تواجدك بنجاح.' }
+    } catch (err) {
+      const parsed = extractApiErrors(err, 'تعذر تأكيد التواجد.')
+      await fetchGlobalMyStatus()
+      return {
+        ok: false,
+        fieldError: parsed.fieldErrors?.challenge_code || '',
+        message: parsed.message,
+      }
+    }
+  }
 
   return {
     statusData,
     pendingCheck,
     pendingCheckSecondsLeft,
+    formattedCountdown,
     isOnBreak,
     nowTickMs,
+    soundEnabled,
+    isInlineAlertMounted,
     syncMonitorFromStatus,
+    fetchGlobalMyStatus,
+    refreshStatusIfStale,
+    respondToActiveCheck,
     sendHeartbeat,
     stopTimers,
+    playPresenceAlertChime,
+    unlockPresenceAudio,
   }
 }

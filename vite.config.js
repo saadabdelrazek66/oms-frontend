@@ -14,4 +14,24 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: 'vendor-framework',
+              test: /node_modules[\\/](vue|vue-router|pinia|@vue)[\\/]/,
+              priority: 30,
+            },
+            {
+              name: 'vendor-realtime',
+              test: /node_modules[\\/](axios|laravel-echo|pusher-js)[\\/]/,
+              priority: 20,
+            },
+          ],
+        },
+      },
+    },
+  },
 })

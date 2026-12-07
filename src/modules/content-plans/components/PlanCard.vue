@@ -489,16 +489,16 @@
                   </div>
                 </div>
                 <div
-                  v-if="isClientApproved || followUps.length > 0"
+                  v-if="isClientApproved || followUpCount > 0"
                   class="stage-header-meta-row"
                 >
                   <span v-if="isClientApproved" class="meta-date-item">
                     <span class="meta-icon success-icon">✓</span>
                     <span class="meta-text">معتمد من العميل</span>
                   </span>
-                  <span v-else-if="followUps.length > 0" class="meta-date-item">
+                  <span v-else-if="followUpCount > 0" class="meta-date-item">
                     <span class="meta-icon">💬</span>
-                    <span class="meta-text">{{ followUps.length }} ملاحظة مسجلة</span>
+                    <span class="meta-text">{{ followUpCount }} ملاحظة مسجلة</span>
                   </span>
                 </div>
               </div>
@@ -507,8 +507,8 @@
             <div v-show="openStage === 3" class="stage-accordion-drawer">
               <div class="drawer-inner-content">
                 <div class="followup-drawer-info">
-                  <div class="followup-count-tag" :class="{ 'has-items': followUps.length > 0 }">
-                    <span class="badge-num">{{ followUps.length }}</span>
+                  <div class="followup-count-tag" :class="{ 'has-items': followUpCount > 0 }">
+                    <span class="badge-num">{{ followUpCount }}</span>
                     <span>ملاحظات وتحديثات مسجلة مع العميل</span>
                   </div>
 
@@ -759,13 +759,13 @@
         <div class="card-utilities-bar">
           <div class="secondary-actions-group">
             <button
-              v-if="reviewHistories.length > 0"
+              v-if="historyCount > 0"
               class="cluster-btn history"
               type="button"
               title="سجل حركات واعتمادات الخطة"
               @click="$emit('open-history', plan)"
             >
-              <span>📋</span> سجل الحركات ({{ reviewHistories.length }})
+              <span>📋</span> سجل الحركات ({{ historyCount }})
             </button>
 
             <button
@@ -899,7 +899,9 @@ const planFileLink = computed(() => getPlanFileLink(props.plan))
 const linkExists = computed(() => hasPlanLink(props.plan))
 const isClientApproved = computed(() => isPlanClientApproved(props.plan))
 const followUps = computed(() => getFollowUps(props.plan))
+const followUpCount = computed(() => Number(props.plan.client_follow_ups_count ?? followUps.value.length ?? 0))
 const reviewHistories = computed(() => getReviewHistories(props.plan))
+const historyCount = computed(() => Number(props.plan.review_histories_count ?? reviewHistories.value.length ?? 0))
 const groupLinks = computed(() => getClientGroupLinks(props.plan, props.allClients))
 
 const stage1Sla = computed(() =>

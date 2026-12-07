@@ -385,6 +385,7 @@
 import { ref, reactive, computed, onMounted, watch } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import api from '../axios';
+import { getCachedOptions } from '@/utils/optionsCache';
 import alertService from '../services/alertService';
 import UserAvatar from '@/components/ui/UserAvatar.vue';
 import { formatDateArabic as formatDate } from '@/utils/formatters';
@@ -566,7 +567,7 @@ const fetchResources = async () => {
     try {
       const [resDepts, resUsers] = await Promise.all([
         api.get('/departments/list-all'),
-        api.get('/users/options', { params: { with_departments: 1 } })
+        getCachedOptions('/users/options', { params: { with_departments: 1 } })
       ]);
       allDepartments.value = resDepts.data.data || resDepts.data;
       allUsers.value = resUsers.data.data || resUsers.data;

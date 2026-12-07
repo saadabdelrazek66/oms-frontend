@@ -191,7 +191,8 @@
             <p class="mt-2 text-sm">{{ selectedLog.description }} بواسطة <strong>{{ selectedLog.causer }}</strong></p>
           </div>
           
-          <div v-if="selectedLog.event === 'updated' && selectedLog.properties.old" class="diff-container">
+          <div v-if="loadingDetails" class="muted text-center py-4">جارٍ تحميل التفاصيل الدقيقة...</div>
+          <div v-else-if="selectedLog.event === 'updated' && selectedLog.properties?.old" class="diff-container">
             <div class="diff-row header-row">
               <div class="diff-col">اسم الحقل</div>
               <div class="diff-col old-val">قبل التعديل</div>
@@ -204,7 +205,7 @@
             </div>
           </div>
           <div v-else class="raw-data">
-            <pre dir="ltr">{{ JSON.stringify(selectedLog.properties.attributes || selectedLog.properties, null, 2) }}</pre>
+            <pre dir="ltr">{{ JSON.stringify(selectedLog.properties?.attributes || selectedLog.properties || {}, null, 2) }}</pre>
           </div>
         </div>
       </div>
@@ -244,6 +245,7 @@ const filters = ref({
 // متغيرات نوافذ (Modals)
 const isDetailsModalOpen = ref(false);
 const selectedLog = ref(null);
+const loadingDetails = ref(false);
 
 const isManageModalOpen = ref(false);
 const deleteMode = ref('period');
@@ -311,9 +313,27 @@ const executeDelete = async () => {
 };
 
 // --- دوال التفاصيل ---
-const hasDetails = (log) => log.properties && (log.properties.attributes || Object.keys(log.properties).length > 0);
-const openDetails = (log) => { selectedLog.value = log; isDetailsModalOpen.value = true; };
-const closeDetails = () => { isDetailsModalOpen.value = false; selectedLog.value = null; };
+const hasDetails = (log) => Boolean(log.has_details || (log.properties && (log.properties.attributes || Object.keys(log.properties).length > 0)));
+const openDetails = async (log) => {
+  selectedLog.value = { ...log, properties: log.properties || {} };
+  isDetailsModalOpen.value = true;
+  if (log.properties) return;
+
+  loadingDetails.value = true;
+  try {
+    const res = await api.get(`/system-logs/${log.id}`);
+    const fullLog = res.data?.data;
+    if (fullLog) {
+      log.properties = fullLog.properties || {};
+      selectedLog.value = fullLog;
+    }
+  } catch (error) {
+    console.error('Error fetching log details:', error);
+  } finally {
+    loadingDetails.value = false;
+  }
+};
+const closeDetails = () => { isDetailsModalOpen.value = false; selectedLog.value = null; loadingDetails.value = false; };
 
 // --- دوال الترجمة والتجميل ---
 const translateModule = (m) => ({ Task: 'المهام', Project: 'المشاريع', ContentPlan: 'خطط المحتوى', PlanPost: 'منشورات', User: 'الموظفين', Auth: 'المصادقة' }[m] || m);

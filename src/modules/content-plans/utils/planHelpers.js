@@ -336,7 +336,112 @@ export const getClientContactList = (plan) => {
   return list
 }
 
-export const validateManagerPlanForm = (form) => {
+export const PLAN_DELIVERY_GRACE_DAYS = 5
+
+export const ARABIC_MONTH_OPTIONS = [
+  { value: 1, label: 'يناير (01)' },
+  { value: 2, label: 'فبراير (02)' },
+  { value: 3, label: 'مارس (03)' },
+  { value: 4, label: 'أبريل (04)' },
+  { value: 5, label: 'مايو (05)' },
+  { value: 6, label: 'يونيو (06)' },
+  { value: 7, label: 'يوليو (07)' },
+  { value: 8, label: 'أغسطس (08)' },
+  { value: 9, label: 'سبتمبر (09)' },
+  { value: 10, label: 'أكتوبر (10)' },
+  { value: 11, label: 'نوفمبر (11)' },
+  { value: 12, label: 'ديسمبر (12)' },
+]
+
+const pad2 = (n) => String(n).padStart(2, '0')
+
+export const getMonthDateRange = (year, month) => {
+  const y = Number(year)
+  const m = Number(month)
+  if (!Number.isInteger(y) || !Number.isInteger(m) || m < 1 || m > 12) return null
+  const lastDay = new Date(y, m, 0).getDate()
+  const monthMeta = ARABIC_MONTH_OPTIONS.find((item) => item.value === m)
+  const monthLabel = monthMeta ? monthMeta.label.replace(/\s*\(\d+\)$/, '') : pad2(m)
+
+  return {
+    year: y,
+    month: m,
+    monthKey: `${y}-${pad2(m)}`,
+    start_date: `${y}-${pad2(m)}-01`,
+    end_date: `${y}-${pad2(m)}-${pad2(lastDay)}`,
+    labelAr: `${monthLabel} ${y}`,
+  }
+}
+
+export const detectExactMonthRange = (startDateStr, endDateStr) => {
+  const now = new Date()
+  const fallback = { isFullMonth: false, year: now.getFullYear(), month: now.getMonth() + 1 }
+  if (!startDateStr || !endDateStr) return { ...fallback, isFullMonth: true }
+
+  const sClean = String(startDateStr).split('T')[0].split(' ')[0]
+  const eClean = String(endDateStr).split('T')[0].split(' ')[0]
+  const parts = sClean.split('-').map(Number)
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return fallback
+
+  const [y, m, d] = parts
+  const expected = getMonthDateRange(y, m)
+  if (!expected) return fallback
+
+  return {
+    isFullMonth: d === 1 && eClean === expected.end_date,
+    year: y,
+    month: m,
+  }
+}
+
+export const getDeliveryGraceWindow = (
+  startDateStr,
+  referenceDateStr = null,
+  graceDays = PLAN_DELIVERY_GRACE_DAYS,
+) => {
+  if (!startDateStr) return null
+  const clean = String(startDateStr).split('T')[0].split(' ')[0]
+  const parts = clean.split('-').map(Number)
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return null
+
+  const [y, m, d] = parts
+  const dayBeforeStart = new Date(y, m - 1, d - 1, 23, 59, 59, 999)
+
+  const refParsed = referenceDateStr ? parseDateSafe(referenceDateStr) : new Date()
+  const refBase = refParsed && !Number.isNaN(refParsed.getTime()) ? refParsed : new Date()
+  const graceFromCreation = new Date(
+    refBase.getFullYear(),
+    refBase.getMonth(),
+    refBase.getDate() + graceDays,
+    23,
+    59,
+    59,
+    999,
+  )
+
+  const hasGracePeriod = graceFromCreation > dayBeforeStart
+  const maxDeadline = hasGracePeriod ? graceFromCreation : dayBeforeStart
+  const maxDateStr = `${maxDeadline.getFullYear()}-${pad2(maxDeadline.getMonth() + 1)}-${pad2(maxDeadline.getDate())}`
+  const startDay = new Date(y, m - 1, d, 0, 0, 0, 0)
+
+  return { startDay, maxDeadline, maxDateStr, hasGracePeriod }
+}
+
+export const isWithinDeliveryGracePeriod = (
+  startDateStr,
+  targetDateStr,
+  referenceDateStr = null,
+  graceDays = PLAN_DELIVERY_GRACE_DAYS,
+) => {
+  if (!startDateStr || !targetDateStr) return false
+  const win = getDeliveryGraceWindow(startDateStr, referenceDateStr, graceDays)
+  const target = parseDateSafe(targetDateStr)
+  if (!win || !target || !win.hasGracePeriod) return false
+
+  return target >= win.startDay && target <= win.maxDeadline
+}
+
+export const validateManagerPlanForm = (form, referenceDateStr = null) => {
   const errors = []
   const fieldErrors = {}
 
@@ -368,12 +473,21 @@ export const validateManagerPlanForm = (form) => {
     fieldErrors.end_date = 'تاريخ النهاية يجب ألا يسبق تاريخ البداية'
   }
 
+  const graceWindow = getDeliveryGraceWindow(
+    form.start_date,
+    referenceDateStr,
+    PLAN_DELIVERY_GRACE_DAYS,
+  )
+
   if (!form.planned_delivery_date) {
     errors.push('موعد التسليم النهائي مطلوب.')
     fieldErrors.planned_delivery_date = 'يرجى تحديد موعد التسليم النهائي'
-  } else if (start && delivery && delivery >= start) {
-    errors.push('التسليم النهائي يجب أن يتم قبل تاريخ بداية الخطة.')
-    fieldErrors.planned_delivery_date = 'التسليم النهائي يجب أن يتم قبل تاريخ بداية الخطة'
+  } else if (graceWindow && delivery && delivery > graceWindow.maxDeadline) {
+    const msg = graceWindow.hasGracePeriod
+      ? `موعد التسليم النهائي يتجاوز فترة السماح (${PLAN_DELIVERY_GRACE_DAYS} أيام من تاريخ إنشاء الخطة، حتى ${graceWindow.maxDateStr}).`
+      : `بما أن الخطة أُنشئت قبل موعد بدايتها بفترة كافية، يجب أن يكون التسليم النهائي قبل بداية الخطة (حتى ${graceWindow.maxDateStr} بحد أقصى).`
+    errors.push(msg)
+    fieldErrors.planned_delivery_date = msg
   }
 
   if (form.requires_review) {
@@ -443,7 +557,7 @@ export const translateValidationError = (field, message) => {
   const lower = message.toLowerCase()
   if (lower.includes('required')) return `حقل (${fieldName}) مطلوب ولا يمكن تركه فارغاً.`
   if (field === 'planned_delivery_date' && (lower.includes('before') || lower.includes('start'))) {
-    return 'التسليم النهائي يجب أن يتم قبل تاريخ بداية الخطة.'
+    return `موعد التسليم النهائي يمكن أن يمتد بحد أقصى ${PLAN_DELIVERY_GRACE_DAYS} أيام فقط بعد تاريخ بداية الخطة.`
   }
   if (field === 'planned_review_date' && (lower.includes('before') || lower.includes('delivery'))) {
     return 'موعد إنهاء المراجعة يجب أن يسبق موعد التسليم النهائي.'

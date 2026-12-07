@@ -18,8 +18,13 @@
           </h1>
         </div>
 
-        <!-- أزرار الإجراءات السريعة -->
+        <!-- أزرار الإجراءات السريعة والتنقل السريع بالتاريخ -->
         <div class="header-actions">
+          <div class="quick-date-nav" role="group" aria-label="تنقل سريع للتاريخ">
+            <button type="button" class="qdate-btn" :class="{ active: isSelectedYesterday }" @click="jumpRelativeDay(-1)">أمس</button>
+            <button type="button" class="qdate-btn" :class="{ active: isSelectedToday }" @click="jumpToToday">اليوم</button>
+            <button type="button" class="qdate-btn" :class="{ active: isSelectedTomorrow }" @click="jumpRelativeDay(1)">غداً</button>
+          </div>
           <router-link to="/my-tasks" class="header-secondary-link">
             <span>📋 تسليمات الخطط ↗</span>
           </router-link>
@@ -56,7 +61,19 @@
             <div class="emp-meta">
               <strong>{{ emp.name }}</strong>
               <small>{{ emp.job_title || 'عضو فريق' }}</small>
-              <span v-if="emp.is_on_leave" class="emp-leave-badge">في إجازة</span>
+              <div class="emp-meta-badges">
+                <span
+                  class="emp-load-badge"
+                  :class="{
+                    overloaded: emp.is_overloaded,
+                    weekend: emp.is_working_day === false
+                  }"
+                >
+                  <template v-if="emp.is_working_day === false && !(emp.total_hours_today > 0)">عطلة</template>
+                  <template v-else>{{ emp.total_hours_today ?? 0 }}/{{ emp.max_daily_capacity ?? 8 }} س</template>
+                </span>
+                <span v-if="emp.is_on_leave" class="emp-leave-badge">إجازة</span>
+              </div>
             </div>
             <span v-if="selectedUserId === emp.id" class="active-dot"></span>
           </button>
@@ -136,22 +153,94 @@
         <div class="metrics-grid">
           <div class="metric-box">
             <span class="m-val highlight">{{ stats.total_tasks_count || 0 }}</span>
-            <span class="m-lbl">إجمالي المهام</span>
+            <span class="m-lbl">مهام اليوم</span>
+            <small v-if="(stats.rejected_tasks_count || 0) > 0" class="m-sub danger">{{ stats.rejected_tasks_count }} مرفوضة</small>
           </div>
           <div class="metric-box">
             <span class="m-val green">{{ stats.completed_tasks_count || 0 }}</span>
             <span class="m-lbl">المنجز منها</span>
+            <small class="m-sub">{{ stats.completed_hours || 0 }} س</small>
           </div>
           <div class="metric-box">
             <span class="m-val yellow">{{ stats.in_progress_tasks_count || 0 }}</span>
             <span class="m-lbl">جاري العمل</span>
+            <small v-if="(stats.pending_tasks_count || 0) > 0" class="m-sub">{{ stats.pending_tasks_count }} منتظرة</small>
           </div>
           <div class="metric-box">
             <span class="m-val purple">{{ stats.remaining_hours || 0 }} س</span>
-            <span class="m-lbl">الساعات المتبقية</span>
+            <span class="m-lbl">متبقي من مهام اليوم</span>
+            <small v-if="stats.is_overloaded" class="m-sub danger">فائض +{{ stats.overload_hours || 0 }} س</small>
+            <small v-else class="m-sub teal">سعة فارغة: {{ stats.free_capacity_hours ?? 0 }} س</small>
           </div>
         </div>
       </div>
+
+      <!-- أزرار الموازنة التلقائية للمدير عند وجود ضغط عمل أو ساعات مرحّلة -->
+      <div v-if="isManagerUser && (canTriggerCascade || hasAutoCascadeCandidate)" class="manager-cascade-strip">
+        <span class="cascade-info">
+          <template v-if="stats.is_overloaded">⚠️ اليوم يتجاوز السعة بـ {{ stats.overload_hours }} ساعة وتوجد مهام عاجلة.</template>
+          <template v-else>⚙️ إدارة الترحيل التلقائي للطوارئ</template>
+        </span>
+        <div class="cascade-actions">
+          <button
+            v-if="canTriggerCascade"
+            type="button"
+            class="cascade-btn cascade-run"
+            :disabled="isRunningCascade"
+            @click="runAutoCascadeForDay"
+          >
+            ⚡ موازنة وترحيل تلقائي
+          </button>
+          <button
+            v-if="hasShiftedAlerts"
+            type="button"
+            class="cascade-btn cascade-rollback"
+            :disabled="isRunningCascade"
+            @click="runAutoRollbackForDay"
+          >
+            ↩️ فحص إرجاع التلقائي
+          </button>
+        </div>
+      </div>
+
+      <!-- ================= شريط سعة الأسبوع التفاعلي ================= -->
+      <section v-if="weekStrip.length > 0" class="week-strip-section" aria-label="سعة الأسبوع">
+        <div class="week-strip-grid">
+          <button
+            v-for="day in weekStrip"
+            :key="day.date"
+            type="button"
+            class="week-day-pill"
+            :class="{
+              selected: day.is_selected,
+              today: day.is_today,
+              weekend: !day.is_working_day,
+              overloaded: day.is_overloaded,
+              leave: day.is_on_leave
+            }"
+            @click="selectDateFromStrip(day.date)"
+          >
+            <div class="wd-top">
+              <span class="wd-name">{{ day.is_today ? 'اليوم' : day.day_name_ar }}</span>
+              <span class="wd-num">{{ day.day_number }} {{ day.month_name_ar }}</span>
+            </div>
+            <div class="wd-bar-track">
+              <div
+                class="wd-bar-fill"
+                :class="{ overload: day.is_overloaded }"
+                :style="{ width: `${Math.min(100, day.capacity_percentage || 0)}%` }"
+              ></div>
+            </div>
+            <div class="wd-bottom">
+              <span v-if="day.is_on_leave" class="wd-leave">🏖️ إجازة</span>
+              <span v-else-if="!day.is_working_day && day.total_hours <= 0" class="wd-off">عطلة</span>
+              <span v-else class="wd-hours" :class="{ danger: day.is_overloaded }">
+                {{ day.total_hours }} / {{ day.max_daily_capacity }} س
+              </span>
+            </div>
+          </button>
+        </div>
+      </section>
 
       <!-- تنبيه يوم العطلة الرسمية للموظف -->
       <div v-if="stats.is_working_day_today === false" class="weekend-alert-strip">
@@ -204,7 +293,8 @@
               <h4 class="alert-title">{{ alert.title }}</h4>
               <p class="alert-reason">
                 <span class="lbl">السبب:</span> {{ alert.reason }}
-                <span v-if="alert.from_date" class="from-date">(من: {{ alert.from_date }})</span>
+                <span v-if="alert.type === 'shifted_in' && alert.from_date" class="from-date">(من: {{ formatCompactDate(alert.from_date) }})</span>
+                <span v-else-if="alert.type === 'shifted_out' && alert.to_date" class="from-date">({{ formatAlertTargets(alert) }})</span>
               </p>
             </div>
             <div class="alert-action">
@@ -222,6 +312,69 @@
       </div>
     </section>
 
+    <!-- ================= بانر المهام المتأخرة غير المجدولة ================= -->
+    <section v-if="overdueCarryover.count > 0" class="overdue-carryover-section" aria-label="مهام متأخرة">
+      <div class="overdue-header" @click="showOverdueList = !showOverdueList">
+        <div class="overdue-title-wrap">
+          <span class="overdue-badge-icon">🚨</span>
+          <div>
+            <strong>مهام متأخرة من أيام سابقة لم تُجدول بعد ({{ overdueCarryover.count }} مهام • {{ overdueCarryover.total_hours }} س)</strong>
+            <small>يمكنك جدولتها ضمن خطة اليوم أو ترحيلها ليوم عمل مناسب حتى لا تضيع من المتابعة.</small>
+          </div>
+        </div>
+        <button type="button" class="overdue-toggle-btn">
+          {{ showOverdueList ? 'إخفاء ▲' : 'عرض التفاصيل ▼' }}
+        </button>
+      </div>
+
+      <div v-if="showOverdueList" class="overdue-items-grid">
+        <article
+          v-for="ov in overdueCarryover.items"
+          :key="ov.unique_key"
+          class="overdue-item-card"
+        >
+          <div class="ov-main">
+            <div class="ov-tags">
+              <span class="type-pill" :class="ov.task_type">{{ ov.type_label }}</span>
+              <span v-if="ov.is_urgent" class="urgent-pill">🚨 عاجلة</span>
+              <span v-if="ov.status === 'rejected'" class="ov-rejected-tag">⚠️ مرفوضة</span>
+              <span class="ov-days-tag">متأخرة {{ ov.days_overdue }} يوم ({{ formatCompactDate(ov.origin_date) }})</span>
+            </div>
+            <h4>{{ ov.title }}</h4>
+            <p v-if="ov.subtitle" class="ov-sub">{{ ov.subtitle }} • متبقي: <strong>{{ ov.overdue_hours }} س</strong></p>
+          </div>
+
+          <div class="ov-actions">
+            <button
+              type="button"
+              class="ov-btn-today"
+              :disabled="isSchedulingOverdueId === ov.unique_key"
+              @click="scheduleOverdueToToday(ov)"
+              title="إضافة ساعات المهمة المتبقية لخطة اليوم"
+            >
+              📅 جدولة لليوم
+            </button>
+            <button
+              type="button"
+              class="ov-btn-shift"
+              @click="openOverdueShiftModal(ov)"
+              title="ترحيل ساعات المهمة ليوم آخر"
+            >
+              ⏱️ ليوم آخر
+            </button>
+            <button
+              type="button"
+              class="btn-action-view"
+              @click="viewTaskDetails(ov)"
+              :title="getViewButtonTitle(ov)"
+            >
+              🔍
+            </button>
+          </div>
+        </article>
+      </div>
+    </section>
+
     <!-- ================= الشريط الزمني الاستعراضي الأفقي ================= -->
     <main class="timeline-presentation-area">
       <div class="timeline-header-bar">
@@ -230,6 +383,18 @@
             <span class="timeline-dot"></span>
             جدول الساعات الزمني
           </h3>
+          <div v-if="timelineItems.length > 0" class="timeline-filter-tabs" role="tablist">
+            <button
+              v-for="tab in timelineFilterTabs"
+              :key="tab.key"
+              type="button"
+              class="tfilter-btn"
+              :class="{ active: timelineFilter === tab.key }"
+              @click="timelineFilter = tab.key"
+            >
+              {{ tab.label }} ({{ tab.count }})
+            </button>
+          </div>
         </div>
 
         <!-- أزرار التمرير الأفقي للأجهزة والشاشات -->
@@ -243,7 +408,7 @@
             ➔
           </button>
           <span class="steps-counter">
-            {{ timelineItems.length > 0 ? `${timelineItems.length} مهام` : '0 مهام' }}
+            {{ filteredTimelineItems.length }} مهام
           </span>
           <button 
             type="button" 
@@ -262,11 +427,14 @@
         <span>جارٍ التحميل...</span>
       </div>
 
-      <!-- حالة عدم وجود مهام -->
-      <div v-else-if="timelineItems.length === 0" class="empty-timeline-state">
-        <div class="empty-artwork">📅</div>
-        <h3>لا توجد ساعات مجدولة لهذا اليوم</h3>
-        <button v-if="isManagerUser" type="button" class="btn-create-task" @click="$router.push('/quick-tasks?action=new')">
+      <!-- حالة عدم وجود مهام مطابقة -->
+      <div v-else-if="filteredTimelineItems.length === 0" class="empty-timeline-state">
+        <div class="empty-artwork">{{ timelineItems.length === 0 ? '📅' : '🔍' }}</div>
+        <h3>{{ timelineItems.length === 0 ? 'لا توجد ساعات مجدولة لهذا اليوم' : 'لا توجد مهام مطابقة للفلتر المحدد' }}</h3>
+        <button v-if="timelineItems.length > 0" type="button" class="btn-create-task" @click="timelineFilter = 'all'">
+          عرض جميع مهام اليوم ({{ timelineItems.length }})
+        </button>
+        <button v-else-if="canCreateQuickTask" type="button" class="btn-create-task" @click="$router.push('/quick-tasks?action=new')">
           ＋ إضافة مهمة سريعة
         </button>
       </div>
@@ -281,7 +449,7 @@
         <div ref="timelineScrollContainer" class="timeline-scroll-container">
           <div class="timeline-cards-row">
             <article 
-              v-for="(item, idx) in timelineItems" 
+              v-for="(item, idx) in filteredTimelineItems" 
               :key="item.unique_key"
               class="timeline-card"
               :class="[
@@ -292,7 +460,7 @@
             >
               <!-- عقدة المحطة في الخط الزمني (Milestone Node) -->
               <div class="milestone-node">
-                <span class="node-number">{{ idx + 1 }}</span>
+                <span class="node-number">{{ item.order_index || idx + 1 }}</span>
                 <span class="node-time">{{ item.start_time_label }}</span>
               </div>
 
@@ -356,10 +524,10 @@
 
                   <!-- بادجات حالة التشفيت على الكرت -->
                   <div v-if="item.is_shifted_to_today" class="shift-tag shifted-in">
-                    <span>⚠️ مرحلة من: {{ item.shifted_from_date || 'أمس' }}</span>
+                    <span>⚠️ مرحلة من: {{ item.shifted_from_date ? formatCompactDate(item.shifted_from_date) : 'يوم سابق' }}</span>
                   </div>
                   <div v-if="item.is_partially_shifted" class="shift-tag shifted-out">
-                    <span>⏱️ شُفت {{ item.shifted_hours_to_future }} س للغد</span>
+                    <span>⏱️ {{ formatCardShiftedOut(item) }}</span>
                   </div>
                 </div>
               </div>
@@ -419,6 +587,7 @@
       :visible="showShiftModal"
       :item="targetShiftItem"
       :default-to-date="shiftDefaultToDate"
+      :target-days="shiftTargetDays"
       :submitting="isSubmittingShift"
       @close="showShiftModal = false"
       @submit="submitShiftHours"
@@ -433,42 +602,103 @@ import api from '@/axios';
 import alertService from '@/services/alertService';
 import AudioVoicePlayer from '@/components/AudioVoicePlayer.vue';
 import ShiftHoursModal from '@/components/ShiftHoursModal.vue';
+import { usePermissions } from '@/composables/usePermissions';
 import {
   getInitials as formatUserInitials,
   formatTime12h as formatTime,
   formatWorkDaysRange as formatDaysRange,
   getStoredUser,
+  getLocalDateString,
+  formatShortArabicDate,
 } from '@/utils/workloadHelper';
 
 const route = useRoute();
 const router = useRouter();
+const { can, isManager: isAuthManager } = usePermissions();
 
-// بيانات المستخدم الحالي
+// بيانات المستخدم الحالي وصلاحيات إدارة الساعات
 const currentUser = ref(getStoredUser());
-const isManagerUser = computed(() => {
-  const role = localStorage.getItem('role') || currentUser.value?.role;
-  const roleStr = typeof role === 'object' && role?.value ? role.value : String(role || '');
-  return roleStr.toLowerCase() === 'manager' || roleStr.toLowerCase() === 'admin';
-});
-
-// حالات التحميل والبيانات
-const isLoading = ref(true);
-const selectedUserId = ref(null);
-const selectedDate = ref(new Date().toISOString().split('T')[0]);
 const boardData = ref({
   user: null,
   employees_list: [],
+  is_manager: false,
   date: '',
   date_formatted: '',
   stats: {},
   shifts_alerts: [],
+  overdue_carryover: { count: 0, total_hours: 0, items: [] },
+  week_strip: [],
+  shift_target_days: [],
   timeline_items: []
 });
+
+const isManagerUser = computed(() =>
+  Boolean(boardData.value?.is_manager || isAuthManager.value || can('workload.manage'))
+);
+const canCreateQuickTask = computed(() =>
+  Boolean(isAuthManager.value || can('quick_tasks.create'))
+);
+
+// حالات التحميل والبيانات
+const isLoading = ref(true);
+const selectedUserId = ref(null);
+const selectedDate = ref(getLocalDateString());
 
 const employees = computed(() => boardData.value.employees_list || []);
 const stats = computed(() => boardData.value.stats || {});
 const shiftsAlerts = computed(() => boardData.value.shifts_alerts || []);
+const overdueCarryover = computed(() => boardData.value.overdue_carryover || { count: 0, total_hours: 0, items: [] });
+const weekStrip = computed(() => boardData.value.week_strip || []);
+const shiftTargetDays = computed(() => boardData.value.shift_target_days || []);
 const timelineItems = computed(() => boardData.value.timeline_items || []);
+
+const timelineFilter = ref('all');
+const showOverdueList = ref(true);
+const isSchedulingOverdueId = ref('');
+const isRunningCascade = ref(false);
+
+const todayLocalStr = computed(() => getLocalDateString());
+const isSelectedToday = computed(() => selectedDate.value === todayLocalStr.value);
+const isSelectedYesterday = computed(() => {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  return selectedDate.value === getLocalDateString(d);
+});
+const isSelectedTomorrow = computed(() => {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  return selectedDate.value === getLocalDateString(d);
+});
+
+const timelineFilterTabs = computed(() => {
+  const all = timelineItems.value;
+  const remaining = all.filter((i) => !i.is_completed);
+  const completed = all.filter((i) => i.is_completed);
+  const attention = all.filter((i) => !i.is_completed && (i.is_urgent || i.status === 'rejected'));
+  return [
+    { key: 'all', label: 'الكل', count: all.length },
+    { key: 'remaining', label: 'المتبقية', count: remaining.length },
+    { key: 'completed', label: 'المنجزة', count: completed.length },
+    { key: 'attention', label: 'عاجلة ومرفوضة', count: attention.length },
+  ];
+});
+
+const filteredTimelineItems = computed(() => {
+  const items = timelineItems.value;
+  if (timelineFilter.value === 'remaining') return items.filter((i) => !i.is_completed);
+  if (timelineFilter.value === 'completed') return items.filter((i) => i.is_completed);
+  if (timelineFilter.value === 'attention') return items.filter((i) => !i.is_completed && (i.is_urgent || i.status === 'rejected'));
+  return items;
+});
+
+const urgentCascadeCandidate = computed(() =>
+  timelineItems.value.find((i) => i.is_urgent && !i.is_completed) || null
+);
+const canTriggerCascade = computed(() =>
+  Boolean(isManagerUser.value && stats.value?.is_overloaded && urgentCascadeCandidate.value)
+);
+const hasShiftedAlerts = computed(() => shiftsAlerts.value.length > 0);
+const hasAutoCascadeCandidate = computed(() => hasShiftedAlerts.value);
 
 // مرجع عنصر التمرير الأفقي
 const timelineScrollContainer = ref(null);
@@ -537,6 +767,108 @@ const onDateChange = () => {
   fetchBoardData();
 };
 
+const selectDateFromStrip = (dateStr) => {
+  if (!dateStr || dateStr === selectedDate.value) return;
+  selectedDate.value = dateStr;
+  onDateChange();
+};
+
+const jumpToToday = () => {
+  selectedDate.value = getLocalDateString();
+  onDateChange();
+};
+
+const jumpRelativeDay = (offsetDays) => {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  selectedDate.value = getLocalDateString(d);
+  onDateChange();
+};
+
+const openOverdueShiftModal = (overdueItem) => {
+  targetShiftItem.value = {
+    ...overdueItem,
+    allocated_hours_today: overdueItem.overdue_hours,
+  };
+  const candidates = shiftTargetDays.value || [];
+  const optimalDay = candidates.find((day) => !day.is_on_leave && !day.is_overloaded && Number(day.free_capacity_hours || 0) >= 0.5);
+  shiftDefaultToDate.value = optimalDay?.date || candidates[0]?.date || todayLocalStr.value;
+  showShiftModal.value = true;
+};
+
+const scheduleOverdueToToday = async (overdueItem) => {
+  const userId = selectedUserId.value || currentUser.value?.id;
+  isSchedulingOverdueId.value = overdueItem.unique_key;
+  try {
+    const res = await api.post('/workload/shift-hours', {
+      user_id: userId,
+      task_type: overdueItem.task_type,
+      task_id: overdueItem.id,
+      hours: Number(overdueItem.overdue_hours),
+      from_date: overdueItem.origin_date,
+      to_date: selectedDate.value,
+      reason: 'جدولة مهمة متأخرة إلى خطة اليوم',
+    });
+    if (res.data?.success) {
+      alertService.success(res.data.message || 'تمت جدولة المهمة المتأخرة لليوم بنجاح! 📅');
+      fetchBoardData();
+    }
+  } catch (err) {
+    console.error('Error scheduling overdue task:', err);
+    alertService.error(err.response?.data?.message || 'تعذر جدولة المهمة المتأخرة.');
+  } finally {
+    isSchedulingOverdueId.value = '';
+  }
+};
+
+const runAutoCascadeForDay = async () => {
+  const urgent = urgentCascadeCandidate.value;
+  if (!urgent) return;
+  const userId = selectedUserId.value || currentUser.value?.id;
+  isRunningCascade.value = true;
+  try {
+    const res = await api.post('/workload/cascade-urgent', {
+      user_id: userId,
+      date: selectedDate.value,
+      urgent_id: urgent.id,
+      urgent_type: urgent.task_type,
+      urgent_title: urgent.title,
+    });
+    if (res.data?.success) {
+      if (res.data.warning) {
+        alertService.warning(res.data.warning);
+      } else {
+        alertService.success(res.data.message || 'تمت الموازنة التلقائية بنجاح.');
+      }
+      fetchBoardData();
+    }
+  } catch (err) {
+    console.error('Error running cascade:', err);
+    alertService.error(err.response?.data?.message || 'تعذر تشغيل الموازنة التلقائية.');
+  } finally {
+    isRunningCascade.value = false;
+  }
+};
+
+const runAutoRollbackForDay = async () => {
+  const userId = selectedUserId.value || currentUser.value?.id;
+  isRunningCascade.value = true;
+  try {
+    const res = await api.post('/workload/rollback-urgent', {
+      user_id: userId,
+    });
+    if (res.data?.success) {
+      alertService.success(res.data.message || 'تم فحص وإرجاع الساعات المؤهلة.');
+      fetchBoardData();
+    }
+  } catch (err) {
+    console.error('Error running rollback:', err);
+    alertService.error(err.response?.data?.message || 'تعذر تشغيل الإرجاع التلقائي.');
+  } finally {
+    isRunningCascade.value = false;
+  }
+};
+
 // التحكم في شريط التمرير الأفقي
 const scrollTimeline = (direction) => {
   if (!timelineScrollContainer.value) return;
@@ -559,11 +891,20 @@ const openShiftModal = (item) => {
   }
   targetShiftItem.value = item;
 
-  // استخدام يوم العمل التالي المعتمد للموظف تلقائياً
-  shiftDefaultToDate.value = stats.value?.next_working_day || boardData.value?.user?.next_working_day || (() => {
-    const d = new Date(selectedDate.value);
+  const maxAllowedDate = item.publish_date || item.project_end_date || '';
+  const candidates = (shiftTargetDays.value || []).filter((day) => {
+    if (maxAllowedDate && day.date > maxAllowedDate) return false;
+    return true;
+  });
+
+  const optimalDay = candidates.find((day) => !day.is_on_leave && !day.is_overloaded && Number(day.free_capacity_hours || 0) >= 0.5);
+  const fallbackCandidate = optimalDay?.date || candidates[0]?.date;
+
+  shiftDefaultToDate.value = fallbackCandidate || stats.value?.next_working_day || (() => {
+    const parts = selectedDate.value.split('-').map(Number);
+    const d = new Date(parts[0], parts[1] - 1, parts[2]);
     d.setDate(d.getDate() + 1);
-    return d.toISOString().split('T')[0];
+    return getLocalDateString(d);
   })();
 
   showShiftModal.value = true;
@@ -573,6 +914,7 @@ const submitShiftHours = async (payload) => {
   if (!targetShiftItem.value) return;
   const item = targetShiftItem.value;
   const userId = selectedUserId.value || currentUser.value?.id;
+  const fromDate = payload.from_date || item.origin_date || selectedDate.value;
 
   isSubmittingShift.value = true;
   try {
@@ -581,7 +923,7 @@ const submitShiftHours = async (payload) => {
       task_type: item.task_type,
       task_id: item.id,
       hours: Number(payload.hours),
-      from_date: selectedDate.value,
+      from_date: fromDate,
       to_date: payload.to_date,
       reason: payload.reason || 'ترحيل من خطة اليوم'
     });
@@ -601,9 +943,14 @@ const submitShiftHours = async (payload) => {
 
 // استرجاع الساعات المشفتة
 const restoreShift = async (alert) => {
+  const isMultiTarget = alert.type === 'shifted_out' && Array.isArray(alert.shifted_targets) && alert.shifted_targets.length > 1;
+  const targetDesc = alert.type === 'shifted_out'
+    ? (isMultiTarget ? `من عدة أيام قادمة إلى ${formatCompactDate(alert.from_date || selectedDate.value)}` : `من ${formatCompactDate(alert.target_date || alert.to_date)}`)
+    : 'إلى موعدها الأساسي';
+
   const isConfirmed = await alertService.confirm({
     title: 'تأكيد استرجاع الساعات',
-    message: `هل تريد إلغاء الترحيل وإعادة ${alert.hours} ساعة إلى موعدها الأساسي؟`,
+    message: `هل تريد إلغاء الترحيل وإعادة ${alert.hours} ساعة ${targetDesc}؟`,
     confirmText: 'نعم، استرجع الساعات',
     type: 'primary'
   });
@@ -611,12 +958,22 @@ const restoreShift = async (alert) => {
   if (!isConfirmed) return;
 
   try {
-    const res = await api.post('/workload/restore-shifted-hours', {
+    const requestBody = {
       user_id: selectedUserId.value || currentUser.value?.id,
       task_type: alert.task_type,
       task_id: alert.task_id,
-      target_date: selectedDate.value
-    });
+    };
+
+    if (isMultiTarget) {
+      requestBody.from_date = alert.from_date || selectedDate.value;
+      requestBody.restore_all = true;
+    } else if (alert.type === 'shifted_out') {
+      requestBody.target_date = alert.target_date || alert.to_date || selectedDate.value;
+    } else {
+      requestBody.target_date = alert.target_date || selectedDate.value;
+    }
+
+    const res = await api.post('/workload/restore-shifted-hours', requestBody);
 
     if (res.data?.success || res.data?.status) {
       alertService.success(res.data.message || 'تم استرجاع الساعات بنجاح! ↩️');
@@ -629,12 +986,47 @@ const restoreShift = async (alert) => {
 };
 
 const restoreItemShift = (item) => {
+  if (item.is_partially_shifted) {
+    restoreShift({
+      type: 'shifted_out',
+      task_type: item.task_type,
+      task_id: item.id,
+      hours: item.shifted_hours_to_future,
+      from_date: selectedDate.value,
+      to_date: item.shifted_to_date,
+      target_date: item.shifted_to_date,
+      shifted_targets: item.shifted_targets || [],
+    });
+    return;
+  }
+
   restoreShift({
-    type: item.is_shifted_to_today ? 'shifted_in' : 'shifted_out',
+    type: 'shifted_in',
     task_type: item.task_type,
     task_id: item.id,
     hours: item.allocated_hours_today,
+    target_date: selectedDate.value,
   });
+};
+
+const formatCompactDate = (dateStr) => formatShortArabicDate(dateStr);
+
+const formatAlertTargets = (alert) => {
+  if (Array.isArray(alert.shifted_targets) && alert.shifted_targets.length > 1) {
+    const labels = alert.shifted_targets.map((t) => `${formatCompactDate(t.date)} (${t.hours} س)`);
+    return `إلى: ${labels.join('، ')}`;
+  }
+  return `إلى: ${formatCompactDate(alert.to_date || alert.target_date)}`;
+};
+
+const formatCardShiftedOut = (item) => {
+  if (Array.isArray(item.shifted_targets) && item.shifted_targets.length > 1) {
+    return `شُفت ${item.shifted_hours_to_future} س (${item.shifted_targets.length} أيام)`;
+  }
+  if (item.shifted_to_date) {
+    return `شُفت ${item.shifted_hours_to_future} س إلى ${formatCompactDate(item.shifted_to_date)}`;
+  }
+  return `شُفت ${item.shifted_hours_to_future} س ليوم لاحق`;
 };
 
 const viewTaskDetails = (item) => {
@@ -1506,6 +1898,11 @@ onMounted(() => {
   border-color: rgba(16, 185, 129, 0.4);
 }
 
+.timeline-card.status-rejected {
+  border-color: rgba(244, 63, 94, 0.55);
+  box-shadow: 0 12px 32px rgba(244, 63, 94, 0.16);
+}
+
 /* عقدة المحطة على الخط - بدون أي قص أو تداخل */
 .milestone-node {
   position: absolute;
@@ -1859,6 +2256,417 @@ onMounted(() => {
   border: 1px solid rgba(245, 158, 11, 0.32);
   color: #fde68a;
   font-size: 12.5px;
+}
+
+/* التنقل السريع بالتاريخ */
+.quick-date-nav {
+  display: inline-flex;
+  align-items: center;
+  background: rgba(10, 16, 48, 0.78);
+  border: 1px solid rgba(137, 153, 226, 0.22);
+  border-radius: 12px;
+  padding: 3px;
+  gap: 3px;
+}
+
+.qdate-btn {
+  border: none;
+  background: transparent;
+  color: #a7b6ff;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 6px 11px;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.qdate-btn:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.qdate-btn.active {
+  background: rgba(125, 232, 220, 0.18);
+  color: #7de8dc;
+}
+
+/* شارات الحِمل على شريط الموظفين */
+.emp-meta-badges {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-top: 3px;
+}
+
+.emp-load-badge {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 800;
+  background: rgba(125, 232, 220, 0.14);
+  color: #7de8dc;
+  border: 1px solid rgba(125, 232, 220, 0.28);
+}
+
+.emp-load-badge.overloaded {
+  background: rgba(239, 68, 68, 0.18);
+  color: #fca5a5;
+  border-color: rgba(239, 68, 68, 0.38);
+}
+
+.emp-load-badge.weekend {
+  background: rgba(148, 163, 184, 0.14);
+  color: #cbd5e1;
+  border-color: rgba(148, 163, 184, 0.25);
+}
+
+/* مؤشرات فرعية داخل شبكة الإحصائيات */
+.m-sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #94a3b8;
+}
+
+.m-sub.teal {
+  color: #7de8dc;
+}
+
+.m-sub.danger {
+  color: #fca5a5;
+}
+
+/* شريط أزرار الموازنة التلقائية للمدير */
+.manager-cascade-strip {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: rgba(99, 102, 241, 0.12);
+  border: 1px solid rgba(129, 140, 248, 0.28);
+  font-size: 12.5px;
+  color: #e0e7ff;
+}
+
+.cascade-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cascade-btn {
+  border-radius: 9px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: all 0.18s ease;
+}
+
+.cascade-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.cascade-run {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(245, 158, 11, 0.4);
+  color: #fde68a;
+}
+
+.cascade-rollback {
+  background: rgba(125, 232, 220, 0.14);
+  border-color: rgba(125, 232, 220, 0.35);
+  color: #7de8dc;
+}
+
+/* شريط سعة الأسبوع التفاعلي */
+.week-strip-section {
+  margin-top: 14px;
+}
+
+.week-strip-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.week-day-pill {
+  background: rgba(14, 21, 58, 0.72);
+  border: 1px solid rgba(137, 153, 226, 0.18);
+  border-radius: 12px;
+  padding: 9px 10px;
+  color: #dbe4ff;
+  cursor: pointer;
+  text-align: right;
+  transition: all 0.18s ease;
+}
+
+.week-day-pill:hover {
+  border-color: rgba(125, 232, 220, 0.5);
+  transform: translateY(-2px);
+}
+
+.week-day-pill.selected {
+  border-color: #7de8dc;
+  background: rgba(125, 232, 220, 0.13);
+  box-shadow: 0 0 0 1px rgba(125, 232, 220, 0.3);
+}
+
+.week-day-pill.weekend {
+  opacity: 0.72;
+}
+
+.week-day-pill.overloaded:not(.selected) {
+  border-color: rgba(239, 68, 68, 0.38);
+}
+
+.wd-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.wd-name {
+  font-size: 11px;
+  font-weight: 900;
+  color: #fff;
+}
+
+.wd-num {
+  font-size: 10px;
+  color: #8ea0d2;
+}
+
+.wd-bar-track {
+  height: 5px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+  margin-bottom: 5px;
+}
+
+.wd-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #10b981, #7de8dc);
+  border-radius: 99px;
+}
+
+.wd-bar-fill.overload {
+  background: linear-gradient(90deg, #f59e0b, #ef4444);
+}
+
+.wd-bottom {
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+.wd-hours {
+  color: #7de8dc;
+}
+
+.wd-hours.danger {
+  color: #fca5a5;
+}
+
+.wd-leave {
+  color: #fcd34d;
+}
+
+.wd-off {
+  color: #94a3b8;
+}
+
+/* بانر المتأخرات غير المجدولة */
+.overdue-carryover-section {
+  margin-top: 16px;
+  margin-bottom: 18px;
+  background: rgba(127, 29, 29, 0.2);
+  border: 1px solid rgba(248, 113, 113, 0.36);
+  border-radius: 16px;
+  padding: 14px 18px;
+}
+
+.overdue-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+}
+
+.overdue-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.overdue-badge-icon {
+  font-size: 20px;
+}
+
+.overdue-title-wrap strong {
+  display: block;
+  font-size: 13.5px;
+  color: #fecaca;
+}
+
+.overdue-title-wrap small {
+  display: block;
+  font-size: 11px;
+  color: #fca5a5;
+}
+
+.overdue-toggle-btn {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(248, 113, 113, 0.35);
+  color: #fecaca;
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.overdue-items-grid {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  gap: 10px;
+}
+
+.overdue-item-card {
+  background: rgba(8, 13, 41, 0.78);
+  border: 1px solid rgba(248, 113, 113, 0.25);
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ov-tags {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.ov-days-tag {
+  font-size: 10px;
+  font-weight: 800;
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.14);
+  padding: 2px 7px;
+  border-radius: 6px;
+}
+
+.ov-rejected-tag {
+  font-size: 10px;
+  font-weight: 800;
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.18);
+  padding: 2px 7px;
+  border-radius: 6px;
+}
+
+.overdue-item-card h4 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  color: #fff;
+}
+
+.ov-sub {
+  margin: 0;
+  font-size: 11px;
+  color: #9fb0e3;
+}
+
+.ov-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ov-btn-today {
+  flex: 1;
+  background: rgba(16, 185, 129, 0.18);
+  border: 1px solid rgba(16, 185, 129, 0.4);
+  color: #6ee7b7;
+  border-radius: 8px;
+  padding: 5px 9px;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.ov-btn-today:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ov-btn-shift {
+  background: rgba(125, 232, 220, 0.14);
+  border: 1px solid rgba(125, 232, 220, 0.3);
+  color: #7de8dc;
+  border-radius: 8px;
+  padding: 5px 9px;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+/* فلاتر التايم لاين السريعة */
+.timeline-filter-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.tfilter-btn {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(137, 153, 226, 0.2);
+  color: #a7b6ff;
+  border-radius: 9px;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.tfilter-btn.active {
+  background: rgba(125, 232, 220, 0.18);
+  border-color: rgba(125, 232, 220, 0.5);
+  color: #7de8dc;
+}
+
+@media (max-width: 960px) {
+  .week-strip-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 580px) {
+  .week-strip-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 768px) {

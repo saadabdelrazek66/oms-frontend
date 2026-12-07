@@ -16,8 +16,11 @@
             <span class="type-badge">{{ item.type_label }}</span>
             <strong class="target-title">{{ item.title }}</strong>
             <div class="target-hours-info">
-              <span>ساعات اليوم: <strong>{{ item.allocated_hours_today }} س</strong></span>
-              <span>إجمالي الساعات: <strong>{{ item.total_estimated_hours }} س</strong></span>
+              <span>الساعات المتاحة للترحيل: <strong>{{ maxShiftHours }} س</strong></span>
+              <span>إجمالي المقدر: <strong>{{ item.total_estimated_hours }} س</strong></span>
+            </div>
+            <div v-if="maxSelectableDate" class="constraint-note">
+              🔒 الحد الأقصى المسموح للترحيل: {{ formatShortArabicDate(maxSelectableDate) }} ({{ maxSelectableDate }})
             </div>
           </div>
 
@@ -29,53 +32,101 @@
                   type="button"
                   class="stepper-btn"
                   @click="decrementHours"
-                  :disabled="form.hours <= 0.5"
+                  :disabled="form.hours <= 0.25"
                 >-</button>
                 <input
                   type="number"
                   v-model.number="form.hours"
-                  step="0.5"
-                  min="0.5"
-                  :max="item?.allocated_hours_today || 8"
+                  step="0.25"
+                  min="0.25"
+                  :max="maxShiftHours"
                   class="stepper-val-input"
                 />
                 <button
                   type="button"
                   class="stepper-btn"
                   @click="incrementHours"
-                  :disabled="form.hours >= (item?.allocated_hours_today || 8)"
+                  :disabled="form.hours >= maxShiftHours"
                 >+</button>
               </div>
               <div class="quick-hours-presets">
                 <button
                   type="button"
                   class="preset-btn"
+                  @click="form.hours = 0.25"
+                  :disabled="maxShiftHours < 0.25"
+                >15 د</button>
+                <button
+                  type="button"
+                  class="preset-btn"
                   @click="form.hours = 0.5"
-                  :disabled="(item?.allocated_hours_today || 0) < 0.5"
+                  :disabled="maxShiftHours < 0.5"
                 >نصف ساعة</button>
                 <button
                   type="button"
                   class="preset-btn"
                   @click="form.hours = 1.0"
-                  :disabled="(item?.allocated_hours_today || 0) < 1.0"
+                  :disabled="maxShiftHours < 1.0"
                 >ساعة واحدة</button>
                 <button
                   type="button"
                   class="preset-btn"
                   @click="form.hours = 2.0"
-                  :disabled="(item?.allocated_hours_today || 0) < 2.0"
+                  :disabled="maxShiftHours < 2.0"
                 >ساعتان</button>
                 <button
                   type="button"
                   class="preset-btn"
-                  @click="form.hours = (item?.allocated_hours_today || 1.0)"
-                >كامل ساعات اليوم</button>
+                  @click="form.hours = maxShiftHours"
+                >كامل المتاح</button>
               </div>
             </div>
 
             <div class="form-group">
               <label>التاريخ المراد الترحيل إليه:</label>
-              <input type="date" v-model="form.to_date" required class="date-input" />
+
+              <div v-if="targetDays.length > 0" class="target-days-chips">
+                <button
+                  v-for="day in targetDays"
+                  :key="day.date"
+                  type="button"
+                  class="target-day-chip"
+                  :class="{
+                    active: form.to_date === day.date,
+                    overloaded: day.is_overloaded,
+                    'on-leave': day.is_on_leave,
+                    blocked: isDayBeyondMax(day.date)
+                  }"
+                  :disabled="isDayBeyondMax(day.date)"
+                  @click="form.to_date = day.date"
+                >
+                  <span class="td-title">{{ day.label_ar }}</span>
+                  <small class="td-meta">
+                    <template v-if="isDayBeyondMax(day.date)">🔒 بعد الموعد</template>
+                    <template v-else-if="day.is_on_leave">🏖️ إجازة</template>
+                    <template v-else-if="day.is_overloaded">⚠️ ممتلئ ({{ day.total_hours }}/{{ day.max_daily_capacity }} س)</template>
+                    <template v-else>متاح {{ day.free_capacity_hours }} س</template>
+                  </small>
+                </button>
+              </div>
+
+              <input
+                type="date"
+                v-model="form.to_date"
+                :min="minSelectableDate"
+                :max="maxSelectableDate || undefined"
+                required
+                class="date-input"
+              />
+
+              <div v-if="selectedDayInfo" class="projection-banner" :class="{ warn: projectedHours > selectedDayInfo.max_daily_capacity }">
+                <span>
+                  📊 الحمل المتوقع ليوم {{ selectedDayInfo.label_ar }}:
+                  <strong>{{ projectedHours }} / {{ selectedDayInfo.max_daily_capacity }} س</strong>
+                  <template v-if="projectedHours > selectedDayInfo.max_daily_capacity"> (سيتجاوز السعة اليومية)</template>
+                </span>
+              </div>
+              <p v-if="validationError" class="validation-error">{{ validationError }}</p>
             </div>
 
             <div class="form-group">
@@ -90,7 +141,7 @@
 
             <div class="modal-actions">
               <button type="button" class="cancel-btn" @click="emit('close')">إلغاء</button>
-              <button type="submit" class="submit-btn" :disabled="submitting">
+              <button type="submit" class="submit-btn" :disabled="submitting || Boolean(validationError)">
                 {{ submitting ? 'جارٍ الترحيل...' : 'تأكيد ترحيل الساعات ⏱️' }}
               </button>
             </div>
@@ -102,12 +153,14 @@
 </template>
 
 <script setup>
-import { ref, watch } from 'vue';
+import { ref, computed, watch } from 'vue';
+import { getLocalDateString, formatShortArabicDate } from '@/utils/workloadHelper';
 
 const props = defineProps({
   visible: { type: Boolean, default: false },
   item: { type: Object, default: null },
   defaultToDate: { type: String, default: '' },
+  targetDays: { type: Array, default: () => [] },
   submitting: { type: Boolean, default: false },
 });
 
@@ -119,12 +172,40 @@ const form = ref({
   reason: '',
 });
 
+const minSelectableDate = computed(() => getLocalDateString());
+const maxShiftHours = computed(() => {
+  const raw = Number(props.item?.allocated_hours_today ?? props.item?.overdue_hours ?? 1.0);
+  return raw > 0 ? Math.round(raw * 100) / 100 : 1.0;
+});
+const maxSelectableDate = computed(() => props.item?.publish_date || props.item?.project_end_date || '');
+
+const isDayBeyondMax = (dateStr) => Boolean(maxSelectableDate.value && dateStr > maxSelectableDate.value);
+
+const selectedDayInfo = computed(() =>
+  (props.targetDays || []).find((d) => d.date === form.value.to_date) || null
+);
+
+const projectedHours = computed(() => {
+  if (!selectedDayInfo.value) return 0;
+  return Math.round((Number(selectedDayInfo.value.total_hours || 0) + Number(form.value.hours || 0)) * 100) / 100;
+});
+
+const validationError = computed(() => {
+  const h = Number(form.value.hours || 0);
+  if (!Number.isFinite(h) || h < 0.25) return 'الحد الأدنى للترحيل هو 0.25 ساعة (15 دقيقة).';
+  if (h > maxShiftHours.value) return `لا يمكن ترحيل أكثر من ${maxShiftHours.value} ساعة.`;
+  if (!form.value.to_date) return 'يرجى تحديد تاريخ الترحيل.';
+  if (form.value.to_date < minSelectableDate.value) return 'لا يمكن الترحيل إلى تاريخ في الماضي.';
+  if (isDayBeyondMax(form.value.to_date)) return `التاريخ المختار يتجاوز الحد الأقصى المسموح (${maxSelectableDate.value}).`;
+  return '';
+});
+
 watch(
   () => [props.visible, props.item, props.defaultToDate],
   ([isOpen]) => {
     if (isOpen && props.item) {
       form.value = {
-        hours: Math.min(1.0, props.item.allocated_hours_today || 1.0),
+        hours: Math.min(1.0, maxShiftHours.value),
         to_date: props.defaultToDate || '',
         reason: '',
       };
@@ -134,19 +215,19 @@ watch(
 );
 
 const incrementHours = () => {
-  const max = props.item?.allocated_hours_today || 8;
-  if (form.value.hours + 0.5 <= max) {
-    form.value.hours = Math.round((form.value.hours + 0.5) * 10) / 10;
-  }
+  const next = Math.round((Number(form.value.hours || 0) + 0.25) * 100) / 100;
+  form.value.hours = Math.min(maxShiftHours.value, next);
 };
 
 const decrementHours = () => {
-  if (form.value.hours - 0.5 >= 0.5) {
-    form.value.hours = Math.round((form.value.hours - 0.5) * 10) / 10;
+  const next = Math.round((Number(form.value.hours || 0) - 0.25) * 100) / 100;
+  if (next >= 0.25) {
+    form.value.hours = next;
   }
 };
 
 const handleSubmit = () => {
+  if (validationError.value) return;
   emit('submit', {
     hours: Number(form.value.hours),
     to_date: form.value.to_date,
@@ -380,6 +461,107 @@ const handleSubmit = () => {
 .submit-btn:disabled {
   opacity: 0.6;
   cursor: not-allowed;
+}
+
+.constraint-note {
+  margin-top: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fbbf24;
+  background: rgba(251, 191, 36, 0.08);
+  border: 1px solid rgba(251, 191, 36, 0.22);
+  border-radius: 8px;
+  padding: 5px 10px;
+}
+
+.target-days-chips {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.target-day-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(145, 160, 230, 0.2);
+  color: #dbe4ff;
+  cursor: pointer;
+  text-align: right;
+  transition: all 0.16s ease;
+}
+
+.target-day-chip:hover:not(:disabled) {
+  border-color: rgba(125, 232, 220, 0.55);
+  background: rgba(125, 232, 220, 0.09);
+}
+
+.target-day-chip.active {
+  border-color: #7de8dc;
+  background: rgba(125, 232, 220, 0.16);
+  box-shadow: 0 0 0 1px rgba(125, 232, 220, 0.35);
+}
+
+.target-day-chip.overloaded:not(.active) {
+  border-color: rgba(248, 113, 113, 0.35);
+}
+
+.target-day-chip.on-leave:not(.active) {
+  border-color: rgba(251, 191, 36, 0.35);
+}
+
+.target-day-chip.blocked,
+.target-day-chip:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.td-title {
+  font-size: 11px;
+  font-weight: 800;
+  color: #fff;
+}
+
+.td-meta {
+  font-size: 10px;
+  color: #7de8dc;
+}
+
+.target-day-chip.overloaded .td-meta {
+  color: #fca5a5;
+}
+
+.target-day-chip.on-leave .td-meta,
+.target-day-chip.blocked .td-meta {
+  color: #fcd34d;
+}
+
+.projection-banner {
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  font-size: 11px;
+  color: #a7f3d0;
+  background: rgba(16, 185, 129, 0.1);
+  border: 1px solid rgba(16, 185, 129, 0.25);
+}
+
+.projection-banner.warn {
+  color: #fecaca;
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(239, 68, 68, 0.35);
+}
+
+.validation-error {
+  margin: 8px 0 0;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fca5a5;
 }
 
 .fade-enter-active,

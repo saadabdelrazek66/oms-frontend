@@ -29,7 +29,97 @@
     </div>
 
     <div v-else-if="dashboardData" class="dashboard-content">
-      
+
+      <!-- ========================================== -->
+      <!-- 0. مرآة التقصير (متأخرات + مرفوضات) + طابور المراجعة -->
+      <!-- ========================================== -->
+      <section v-if="(dashboardData.shortcomings?.total_count || 0) > 0" class="shortcomings-panel mb-4">
+        <div class="shortcomings-head">
+          <div class="shortcomings-title-wrap">
+            <span class="shortcomings-icon">🚨</span>
+            <div>
+              <h3>تقصير وملاحظات تحتاج تدخل فوري</h3>
+              <p>يتم فرز العناصر المرفوضة أولاً ثم الأقدم تأخيراً عبر جميع مسارات عملك.</p>
+            </div>
+          </div>
+          <div class="shortcomings-chips">
+            <span class="sc-chip sc-chip-red">الإجمالي: {{ dashboardData.shortcomings.total_count }}</span>
+            <span v-if="dashboardData.shortcomings.rejected_count > 0" class="sc-chip sc-chip-purple">
+              مرفوض يحتاج تعديل: {{ dashboardData.shortcomings.rejected_count }}
+            </span>
+            <span v-if="dashboardData.shortcomings.overdue_count > 0" class="sc-chip sc-chip-amber">
+              متأخر عن الموعد: {{ dashboardData.shortcomings.overdue_count }}
+            </span>
+          </div>
+        </div>
+
+        <div class="shortcomings-list">
+          <article
+            v-for="item in dashboardData.shortcomings.items"
+            :key="item.uid"
+            class="shortcoming-row"
+            :class="item.is_rejected ? 'sc-border-rejected' : 'sc-border-overdue'"
+          >
+            <div class="sc-row-main">
+              <div class="sc-row-badges">
+                <span class="sc-source-tag">{{ item.source_label }}</span>
+                <span class="sc-reason-tag" :class="item.is_rejected ? 'reason-rejected' : 'reason-overdue'">
+                  {{ item.reason_label }}
+                </span>
+                <span v-if="item.overdue_hours > 0" class="sc-hours-tag">
+                  تأخير {{ formatOverdueDuration(item.overdue_hours) }}
+                </span>
+              </div>
+              <strong class="sc-row-title">{{ item.title }}</strong>
+              <span class="sc-row-ctx">
+                {{ item.context_name }}
+                <template v-if="item.deadline"> • الموعد: {{ formatQuickTaskDeadline(item.deadline) }}</template>
+              </span>
+            </div>
+            <router-link :to="item.route" class="action-link sc-action-btn">معالجة الآن ↗</router-link>
+          </article>
+        </div>
+      </section>
+
+      <div v-else class="clean-record-banner mb-4">
+        <span>✅ سجل التزامك نظيف حالياً — لا توجد لديك مهام متأخرة أو أعمال مرفوضة تحتاج لتعديل.</span>
+      </div>
+
+      <!-- طابور المراجعة المستقل للمراجع -->
+      <section v-if="(dashboardData.review_queue?.pending || 0) > 0" class="glass-card review-queue-panel mb-4">
+        <div class="card-header mb-0">
+          <div class="d-flex align-items-center gap-2">
+            <h3 class="card-title">👀 منشورات سُلمت وبانتظار مراجعتك</h3>
+            <span class="badge badge-teal">{{ dashboardData.review_queue.pending }}</span>
+            <span v-if="dashboardData.review_queue.overdue > 0" class="sc-chip sc-chip-red">
+              متأخر عن الموعد: {{ dashboardData.review_queue.overdue }}
+            </span>
+          </div>
+          <router-link to="/my-tasks" class="view-all-link">فتح تسليمات الخطط ↗</router-link>
+        </div>
+
+        <div class="review-queue-grid">
+          <article v-for="rev in dashboardData.review_queue.items" :key="rev.id" class="review-item-card">
+            <div class="item-header">
+              <strong>{{ rev.title }}</strong>
+              <span class="project-tag client-tag">{{ rev.client_name }}</span>
+            </div>
+            <div class="review-item-meta">
+              <span>المنفذ: <b>{{ rev.designer_name }}</b></span>
+              <span v-if="rev.deadline" :class="rev.is_overdue ? 'text-danger' : 'muted'">
+                الموعد: {{ formatQuickTaskDeadline(rev.deadline) }}
+              </span>
+            </div>
+            <div class="review-item-foot">
+              <span class="muted text-sm" v-if="rev.delivered_at">
+                سُلّم: {{ formatQuickTaskDeadline(rev.delivered_at) }}
+              </span>
+              <router-link :to="rev.route" class="action-link">مراجعة ↗</router-link>
+            </div>
+          </article>
+        </div>
+      </section>
+
       <!-- ========================================== -->
       <!-- 1. إحصائيات مهام المشاريع (Tasks Stats)      -->
       <!-- ========================================== -->
@@ -86,8 +176,11 @@
           
           <article class="stat-card green-card">
             <div class="stat-info">
-              <small>المُسلّمة</small>
+              <small>المُسلّمة المقبولة</small>
               <strong>{{ dashboardData.stats.posts.completed }}</strong>
+              <small v-if="(dashboardData.stats.posts.delivered_late || 0) > 0" class="sub-metric text-amber">
+                تأخير تسليم: {{ dashboardData.stats.posts.delivered_late }}
+              </small>
             </div>
             <div class="stat-icon">✅</div>
           </article>
@@ -96,6 +189,9 @@
             <div class="stat-info">
               <small>قيد التنفيذ</small>
               <strong>{{ dashboardData.stats.posts.pending }}</strong>
+              <small v-if="(dashboardData.stats.posts.rejected || 0) > 0" class="sub-metric text-danger">
+                مرفوض: {{ dashboardData.stats.posts.rejected }}
+              </small>
             </div>
             <div class="stat-icon">⏳</div>
           </article>
@@ -141,6 +237,9 @@
             <div class="stat-info">
               <small>قيد التنفيذ</small>
               <strong>{{ dashboardData.stats.quick_tasks.pending ?? 0 }}</strong>
+              <small v-if="(dashboardData.stats.quick_tasks.rejected || 0) > 0" class="sub-metric text-danger">
+                مرفوضة: {{ dashboardData.stats.quick_tasks.rejected }}
+              </small>
             </div>
             <div class="stat-icon">⏳</div>
           </article>
@@ -198,9 +297,19 @@
               </svg>
             </div>
             <p class="kpi-desc text-center mt-3">
-              نسبة التسليم: <strong class="text-purple">{{ dashboardData.kpi.posts.completion_rate }}%</strong>
+              نسبة التسليم المقبول: <strong class="text-purple">{{ dashboardData.kpi.posts.completion_rate }}%</strong>
               <br>
-              <span class="muted text-sm">إجمالي الشهر: {{ dashboardData.kpi.posts.total_this_month }}</span>
+              الالتزام بالموعد: <strong :class="(dashboardData.kpi.posts.on_time_rate ?? 100) >= 85 ? 'text-green' : 'text-amber'">{{ dashboardData.kpi.posts.on_time_rate ?? 100 }}%</strong>
+              <br>
+              <span class="muted text-sm">
+                مطلوب بالشهر: {{ dashboardData.kpi.posts.total_this_month }}
+                <template v-if="(dashboardData.kpi.posts.rejected_this_month || 0) > 0">
+                  • <span class="text-danger">مرفوض: {{ dashboardData.kpi.posts.rejected_this_month }}</span>
+                </template>
+                <template v-if="(dashboardData.kpi.posts.delivered_late_this_month || 0) > 0">
+                  • <span class="text-amber">متأخر تسليم: {{ dashboardData.kpi.posts.delivered_late_this_month }}</span>
+                </template>
+              </span>
             </p>
           </template>
           
@@ -246,7 +355,7 @@
         <div class="glass-card priorities-section">
           <div class="card-header">
             <div class="d-flex align-items-center gap-2">
-              <h3 class="card-title">⚡ مهام المشاريع العاجلة</h3>
+              <h3 class="card-title">⚡ مهام مشاريع قادمة</h3>
               <span class="badge">{{ dashboardData.priorities.upcoming_tasks.length }}</span>
             </div>
             <router-link v-if="dashboardData.stats.tasks.total > 0" to="/projects" class="view-all-link">
@@ -284,7 +393,7 @@
         <div class="glass-card priorities-section">
           <div class="card-header">
             <div class="d-flex align-items-center gap-2">
-              <h3 class="card-title">📝 منشورات عاجلة</h3>
+              <h3 class="card-title">📝 منشورات قادمة</h3>
               <span class="badge">{{ dashboardData.priorities.upcoming_posts.length }}</span>
             </div>
             <router-link v-if="dashboardData.stats.posts.total > 0 || dashboardData.stats.total_plans > 0" to="/my-tasks" class="view-all-link">
@@ -323,7 +432,7 @@
         <div class="glass-card priorities-section">
           <div class="card-header">
             <div class="d-flex align-items-center gap-2">
-              <h3 class="card-title">⚡ مهام سريعة عاجلة</h3>
+              <h3 class="card-title">⚡ مهام سريعة قادمة</h3>
               <span class="badge badge-teal">{{ (dashboardData.priorities?.upcoming_quick_tasks || []).length }}</span>
             </div>
             <router-link to="/quick-tasks" class="view-all-link">
@@ -429,6 +538,14 @@ const formatQuickTaskDeadline = (deadlineStr) => {
   } catch (e) {
     return deadlineStr;
   }
+};
+
+const formatOverdueDuration = (hours) => {
+  const h = Number(hours || 0);
+  if (h < 24) return `${h} س`;
+  const days = Math.floor(h / 24);
+  const rem = h % 24;
+  return rem > 0 ? `${days} ي ${rem} س` : `${days} يوم`;
 };
 
 const isUrgent = (task) => {
@@ -658,6 +775,175 @@ onMounted(() => {
 .text-green { color: #34d399; }
 .text-purple { color: #c084fc; }
 .text-teal { color: #7de8dc; }
+.text-amber { color: #fbbf24; }
+.sub-metric { display: block; margin-top: 4px; font-size: 11px; font-weight: 700; }
+
+/* Shortcomings & Review Queue Panels */
+.shortcomings-panel {
+  background: linear-gradient(135deg, rgba(127, 29, 29, 0.25), rgba(15, 22, 61, 0.85));
+  border: 1px solid rgba(248, 113, 113, 0.38);
+  border-radius: 16px;
+  padding: 18px 20px;
+}
+
+.shortcomings-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.shortcomings-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.shortcomings-icon {
+  font-size: 24px;
+}
+
+.shortcomings-title-wrap h3 {
+  margin: 0 0 3px;
+  font-size: 16.5px;
+  color: #fef2f2;
+}
+
+.shortcomings-title-wrap p {
+  margin: 0;
+  font-size: 12px;
+  color: #fca5a5;
+}
+
+.shortcomings-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sc-chip {
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.sc-chip-red { background: rgba(239, 68, 68, 0.22); color: #fecaca; border: 1px solid rgba(239, 68, 68, 0.45); }
+.sc-chip-purple { background: rgba(168, 85, 247, 0.22); color: #e9d5ff; border: 1px solid rgba(168, 85, 247, 0.45); }
+.sc-chip-amber { background: rgba(245, 158, 11, 0.2); color: #fde68a; border: 1px solid rgba(245, 158, 11, 0.42); }
+
+.shortcomings-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 10px;
+}
+
+.shortcoming-row {
+  background: rgba(6, 11, 37, 0.62);
+  border: 1px solid rgba(137, 153, 226, 0.14);
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.sc-border-rejected { border-right: 4px solid #c084fc; }
+.sc-border-overdue { border-right: 4px solid #ef4444; }
+
+.sc-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.sc-row-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.sc-source-tag,
+.sc-reason-tag,
+.sc-hours-tag {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+}
+
+.sc-source-tag { background: rgba(148, 163, 184, 0.16); color: #cbd5e1; }
+.reason-rejected { background: rgba(168, 85, 247, 0.22); color: #e9d5ff; }
+.reason-overdue { background: rgba(239, 68, 68, 0.2); color: #fca5a5; }
+.sc-hours-tag { background: rgba(245, 158, 11, 0.16); color: #fde68a; }
+
+.sc-row-title {
+  color: #f8fafc;
+  font-size: 13.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sc-row-ctx {
+  color: #94a3b8;
+  font-size: 11.5px;
+}
+
+.sc-action-btn {
+  flex-shrink: 0;
+}
+
+.clean-record-banner {
+  background: rgba(16, 185, 129, 0.1);
+  border: 1px solid rgba(52, 211, 153, 0.3);
+  color: #a7f3d0;
+  border-radius: 12px;
+  padding: 11px 16px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.review-queue-panel {
+  border-color: rgba(125, 232, 220, 0.28);
+}
+
+.review-queue-grid {
+  margin-top: 14px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 10px;
+}
+
+.review-item-card {
+  background: rgba(6, 11, 37, 0.45);
+  border: 1px solid rgba(137, 153, 226, 0.14);
+  border-radius: 11px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.review-item-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+.review-item-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 4px;
+}
 .muted { color: #64748b; }
 .text-sm { font-size: 11px; }
 .text-center { text-align: center; }

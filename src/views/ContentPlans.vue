@@ -108,9 +108,9 @@
             @toggle-client-approval="handleClientApproval"
             @open-followups="openFollowUpsModal"
             @final-delivery="submitFinalDelivery"
-            @open-history="historyPlan = $event"
+            @open-history="openHistoryModal"
             @open-references="referencesPlan = $event"
-            @open-details="detailsPlan = $event"
+            @open-details="openDetailsModal"
           />
         </div>
       </div>
@@ -566,14 +566,39 @@ const closeCreationModal = () => {
   isDuplicateSuccessModal.value = false
 }
 
-const openFollowUpsModal = (plan) => {
-  selectedFollowUpPlan.value = plan
+const ensureFullPlan = async (plan, force = false) => {
+  if (!plan?.id) return plan
+  if (!force && Array.isArray(plan.review_histories) && Array.isArray(plan.client_follow_ups)) {
+    return plan
+  }
+  try {
+    const res = await contentPlansApi.show(plan.id)
+    const full = res.data?.data
+    if (!full) return plan
+    plan.review_histories = full.review_histories || []
+    plan.client_follow_ups = full.client_follow_ups || []
+    plan._histories = plan.review_histories
+    plan._followUps = plan.client_follow_ups
+    plan.review_histories_count = plan.review_histories.length
+    plan.client_follow_ups_count = plan.client_follow_ups.length
+  } catch {
+    // Fallback gracefully to whatever is already loaded on the plan
+  }
+  return plan
+}
+
+const openFollowUpsModal = async (plan) => {
+  const hydrated = await ensureFullPlan(plan)
+  selectedFollowUpPlan.value = hydrated
   showFollowUpsModal.value = true
 }
 
 const handleFollowUpUpdated = async (planId) => {
   await fetchPlans()
-  if (planId) selectedFollowUpPlan.value = plans.value.find((p) => p.id === planId) || null
+  if (planId) {
+    const target = plans.value.find((p) => p.id === planId) || null
+    selectedFollowUpPlan.value = target ? await ensureFullPlan(target, true) : null
+  }
 }
 
 const openSubmissionModal = (plan, type = 'review') => {
@@ -648,9 +673,16 @@ const submitRejectPlan = async (notes) => {
   }
 }
 
-const openRejectionsModal = (plan) => {
-  selectedRejections.value = getReviewHistories(plan).filter((h) => h.action === 'rejected')
+const openRejectionsModal = async (plan) => {
+  const hydrated = await ensureFullPlan(plan)
+  selectedRejections.value = getReviewHistories(hydrated).filter((h) => h.action === 'rejected')
   showRejectionsModal.value = true
+}
+const openHistoryModal = async (plan) => {
+  historyPlan.value = await ensureFullPlan(plan)
+}
+const openDetailsModal = async (plan) => {
+  detailsPlan.value = await ensureFullPlan(plan)
 }
 const closeRejectionsModal = () => {
   showRejectionsModal.value = false

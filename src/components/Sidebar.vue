@@ -97,17 +97,6 @@
               </span>
               <span class="nav-label">تسليمات الخطط</span>
             </router-link>
-
-            <!-- المهام السريعة -->
-            <router-link v-if="can('quick_tasks.view')" to="/quick-tasks" class="nav-item">
-              <span class="nav-icon-box">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
-                </svg>
-              </span>
-              <span class="nav-label">المهام السريعة</span>
-              <em class="nav-shortcut">Q</em>
-            </router-link>
           </div>
         </div>
 
@@ -168,6 +157,17 @@
               </span>
               <span class="nav-label">جداول المنشورات</span>
               <em class="nav-shortcut">L</em>
+            </router-link>
+
+            <!-- المهام السريعة -->
+            <router-link v-if="can('quick_tasks.view')" to="/quick-tasks" class="nav-item">
+              <span class="nav-icon-box">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+                </svg>
+              </span>
+              <span class="nav-label">المهام السريعة</span>
+              <em class="nav-shortcut">Q</em>
             </router-link>
           </div>
         </div>

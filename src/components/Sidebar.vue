@@ -264,7 +264,7 @@
         </template>
 
         <!-- ================= 4. مجموعة الفريق والمنظومة ================= -->
-        <template v-if="role === 'manager' || canAny(['departments.view', 'users.view', 'attendance.clock', 'attendance.view_own', 'attendance.view_team', 'attendance.manage_reviews', 'attendance.manage_settings', 'leaves.view_own', 'leaves.apply', 'leaves.view_team', 'leaves.approve', 'leaves.manage_balances', 'leaves.manage_settings'])">
+        <template v-if="role === 'manager' || canAny(['departments.view', 'users.view', 'attendance.clock', 'attendance.view_own', 'attendance.view_team', 'attendance.manage_reviews', 'attendance.manage_settings', 'leaves.view_own', 'leaves.apply', 'leaves.view_team', 'leaves.approve', 'leaves.manage_balances', 'leaves.manage_settings', 'performance.view_own', 'performance.view_team', 'performance.manage'])">
           <div class="nav-divider"></div>
           <div class="nav-group">
             <div class="nav-group-header">
@@ -305,6 +305,20 @@
                 </span>
                 <span class="nav-label">الإجازات والأرصدة</span>
                 <em class="nav-shortcut">V</em>
+              </router-link>
+
+              <!-- النقاط والتقييم التلقائي -->
+              <router-link
+                v-if="role === 'manager' || canAny(['performance.view_own', 'performance.view_team', 'performance.manage'])"
+                class="nav-item"
+                to="/performance"
+              >
+                <span class="nav-icon-box">
+                  <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+                  </svg>
+                </span>
+                <span class="nav-label">النقاط والتقييم</span>
               </router-link>
 
               <!-- إدارة الأقسام -->

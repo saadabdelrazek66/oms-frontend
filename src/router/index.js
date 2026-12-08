@@ -102,6 +102,15 @@ const router = createRouter({
           },
         },
         {
+          path: '/performance',
+          name: 'performance-module',
+          component: () => import('@/modules/performance/views/PerformanceDashboard.vue'),
+          meta: {
+            title: 'النقاط والتقييم',
+            permissions: ['performance.view_own', 'performance.view_team', 'performance.manage'],
+          },
+        },
+        {
           path: '/plan-contents',
           name: 'PlanContents',
           component: () => import('../views/PlanBoardsList.vue'),

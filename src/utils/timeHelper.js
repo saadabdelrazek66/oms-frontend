@@ -178,3 +178,134 @@ export const getDeadlineStatus = (createdAt, dueDate, status, currentTimestamp =
     durationText,
   };
 };
+
+const ARABIC_WEEKDAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+
+const pad2 = (n) => String(n).padStart(2, '0');
+
+export const formatClockLabelAr = (dateObj = new Date()) => {
+  const d = dateObj instanceof Date ? dateObj : new Date(dateObj);
+  if (Number.isNaN(d.getTime())) return '';
+  const period = d.getHours() >= 12 ? 'م' : 'ص';
+  const h12 = d.getHours() % 12 || 12;
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(h12)}:${pad2(d.getMinutes())} ${period}`;
+};
+
+export const formatDeadlineArabic = (rawValue) => {
+  if (!rawValue) return 'غير محدد';
+  const str = String(rawValue).trim();
+  const clean = str.replace(' ', 'T');
+  const hasExplicitTime = str.includes(':') && !str.endsWith('00:00:00');
+  const d = new Date(clean);
+  if (Number.isNaN(d.getTime())) return str;
+
+  const weekday = ARABIC_WEEKDAYS[d.getDay()] || '';
+  const datePart = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  if (!hasExplicitTime) {
+    return `${weekday} ${datePart} (نهاية اليوم)`;
+  }
+
+  const period = d.getHours() >= 12 ? 'م' : 'ص';
+  const h12 = d.getHours() % 12 || 12;
+  return `${weekday} ${datePart} - ${pad2(h12)}:${pad2(d.getMinutes())} ${period}`;
+};
+
+/**
+ * إنتاج متغيرات الوقت والديدلاين الموحدة لقوالب الإشعارات والواتساب في الواجهة الأمامية
+ * بما يطابق صيغة الباك إند: deadline, time_remaining, deadline_status, shift_note, sent_at
+ */
+export const buildNotificationTimeVariables = (rawDeadline, options = {}) => {
+  const {
+    isDisplaced = false,
+    displacedReason = '',
+    completedAt = null,
+    now = new Date(),
+    fallbackLabel = 'غير محدد',
+  } = options;
+
+  const sentAt = formatClockLabelAr(now);
+  const shiftNote = isDisplaced
+    ? displacedReason
+      ? `🔄 *مراعاة التشفيت:* ${displacedReason}`
+      : '🔄 *مراعاة التشفيت:* الموعد أعلاه يعكس الموعد العادل بعد ترحيل الساعات'
+    : '';
+
+  if (!rawDeadline) {
+    return {
+      deadline: fallbackLabel,
+      time_remaining: fallbackLabel,
+      deadline_status: 'بدون موعد ⚪',
+      shift_note: shiftNote,
+      sent_at: sentAt,
+    };
+  }
+
+  const rawStr = String(rawDeadline).trim();
+  const hasTime = rawStr.includes(':') && !rawStr.endsWith('00:00:00');
+  const endDate = new Date(rawStr.replace(' ', 'T'));
+  if (!hasTime && !Number.isNaN(endDate.getTime())) {
+    endDate.setHours(23, 59, 59, 999);
+  }
+
+  if (Number.isNaN(endDate.getTime())) {
+    return {
+      deadline: fallbackLabel,
+      time_remaining: fallbackLabel,
+      deadline_status: 'بدون موعد ⚪',
+      shift_note: shiftNote,
+      sent_at: sentAt,
+    };
+  }
+
+  const deadlineStr = formatDeadlineArabic(rawDeadline);
+
+  if (completedAt) {
+    const doneDate = new Date(String(completedAt).replace(' ', 'T'));
+    const diffMs = !Number.isNaN(doneDate.getTime()) ? doneDate.getTime() - endDate.getTime() : 0;
+    if (diffMs <= 0) {
+      return {
+        deadline: deadlineStr,
+        time_remaining: 'تم التسليم في الموعد ✅',
+        deadline_status: 'منجز في الموعد ✅',
+        shift_note: shiftNote,
+        sent_at: sentAt,
+      };
+    }
+    return {
+      deadline: deadlineStr,
+      time_remaining: `تم التسليم متأخراً بـ ${formatDurationArabic(diffMs)} ⚠️`,
+      deadline_status: 'سُلّم متأخراً ⚠️',
+      shift_note: shiftNote,
+      sent_at: sentAt,
+    };
+  }
+
+  const diffMs = endDate.getTime() - (now instanceof Date ? now.getTime() : new Date(now).getTime());
+  const diffMin = Math.floor(diffMs / 60000);
+
+  if (diffMin < 0) {
+    return {
+      deadline: deadlineStr,
+      time_remaining: `متأخر منذ ${formatDurationArabic(Math.abs(diffMs))} 🔴`,
+      deadline_status: isDisplaced ? 'متأخر (بعد التشفيت) 🔴' : 'متأخر 🔴',
+      shift_note: shiftNote,
+      sent_at: sentAt,
+    };
+  }
+
+  const remainingText = formatDurationArabic(diffMs);
+  let status = isDisplaced ? 'ضمن الموعد (مُرحّل بالتشفيت) 🔄' : 'ضمن الموعد 🟢';
+  if (diffMin <= 120) {
+    status = isDisplaced ? 'عاجل - أقل من ساعتين (مشفت) 🔥' : 'عاجل - أقل من ساعتين 🔥';
+  } else if (diffMin <= 480) {
+    status = isDisplaced ? 'اقترب الموعد (مشفت) 🔄' : 'اقترب الموعد 🟡';
+  }
+
+  return {
+    deadline: deadlineStr,
+    time_remaining: `متبقي ${remainingText} ⏳`,
+    deadline_status: status,
+    shift_note: shiftNote,
+    sent_at: sentAt,
+  };
+};

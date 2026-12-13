@@ -213,6 +213,16 @@
                     ✎
                   </button>
                   <button
+                    v-if="can('archive.manage')"
+                    class="action archive"
+                    type="button"
+                    title="نقل العميل إلى الأرشيف"
+                    aria-label="أرشفة العميل"
+                    @click="archiveClient(client)"
+                  >
+                    🗄️
+                  </button>
+                  <button
                     v-if="can('clients.delete')"
                     class="action delete"
                     type="button"
@@ -259,9 +269,11 @@ import ClientFormModal from '@/modules/clients/components/ClientFormModal.vue'
 import ClientDetailsModal from '@/modules/clients/components/ClientDetailsModal.vue'
 import { getGroupPlatformIcon, getGroupPlatformLabel } from '@/modules/clients/utils/clientLinks'
 import alertService from '@/services/alertService'
+import { useQuickArchive } from '@/modules/archive/composables/useQuickArchive'
 
 const authStore = useAuthStore()
 const currentUser = computed(() => authStore.user)
+const { archiveItem: quickArchive } = useQuickArchive()
 
 const clients = ref([])
 const salesReps = ref([])
@@ -330,6 +342,20 @@ const handleClientSaved = async (wasEditing) => {
   invalidateOptionsCache('/clients/options')
   showToast(wasEditing ? 'تم تحديث بيانات العميل بنجاح' : 'تم إنشاء العميل بنجاح')
   await fetchClients()
+}
+
+const archiveClient = (client) => {
+  quickArchive({
+    moduleKey: 'clients',
+    id: client.id,
+    title: client.name,
+    defaultReason: 'أرشفة يدوية من شاشة العملاء والشركات',
+    confirmMessage: `هل تريد أرشفة العميل "${client.name}"؟ سيختفي من القوائم التشغيلية والخزنة النشطة مع الحفاظ الكامل على خططه وكشوف حساباته المالية.`,
+    onSuccess: (archivedId) => {
+      invalidateOptionsCache('/clients/options')
+      clients.value = clients.value.filter((c) => c.id !== archivedId)
+    },
+  })
 }
 
 const deleteClient = async (id) => {

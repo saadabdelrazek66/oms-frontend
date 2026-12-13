@@ -2,6 +2,7 @@
  * أدوات مساعدة وتجهيز رسائل وإشعارات الواتساب للمهام السريعة مع دعم القوالب الديناميكية
  */
 import { useNotificationTemplates } from '../composables/useNotificationTemplates';
+import { buildNotificationTimeVariables, formatDeadlineArabic } from './timeHelper';
 
 /**
  * تحويل رقم الهاتف إلى الصيغة الدولية القياسية بدون أي رموز أو أصفار بادئة
@@ -40,35 +41,7 @@ export const formatWhatsAppPhone = (rawPhone) => {
  */
 export const formatDeadlineForMessage = (val) => {
   if (!val) return 'غير محدد';
-  try {
-    const str = String(val).trim();
-    const match = str.match(/^(\d{4})[-/](\d{2})[-/](\d{2})[T\s](\d{2}):(\d{2})/);
-    const months = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
-    
-    if (match) {
-      const y = match[1];
-      const m = parseInt(match[2], 10) - 1;
-      const d = parseInt(match[3], 10);
-      const h24 = parseInt(match[4], 10);
-      const min = match[5];
-      const ampm = h24 >= 12 ? 'م' : 'ص';
-      const h12 = h24 % 12 || 12;
-      return `${d} ${months[m]} ${y} الساعة ${String(h12).padStart(2, '0')}:${min} ${ampm}`;
-    }
-
-    const d = new Date(val);
-    if (!isNaN(d.getTime())) {
-      return d.toLocaleDateString('ar-EG', {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit'
-      });
-    }
-  } catch (e) {}
-  
-  return String(val);
+  return formatDeadlineArabic(val);
 };
 
 /**
@@ -81,16 +54,35 @@ export const getWhatsAppPayload = (event, task = {}) => {
   const { renderTemplate, renderTitle, getTemplate } = useNotificationTemplates();
 
   const taskTitle = task.title || 'توجيه سريع';
-  const deadlineStr = formatDeadlineForMessage(task.deadline);
+  const targetDeadline = task.effective_deadline || task.deadline;
+  const completedAt =
+    event === 'approved'
+      ? task.completed_at || task.updated_at || new Date()
+      : event === 'submitted'
+        ? task.submitted_at || task.updated_at || new Date()
+        : null;
+
+  const timeVars = buildNotificationTimeVariables(targetDeadline, {
+    isDisplaced: Boolean(task.is_displaced),
+    displacedReason: task.displaced_reason || '',
+    completedAt,
+  });
+
+  const deadlineStr = timeVars.deadline;
   const assigneeName = task.assignee_name || task.assignee?.name || 'الموظف';
   const creatorName = task.creator_name || task.creator?.name || 'المدير';
   const reviewerName = task.reviewer_name || task.feedbackLogs?.[0]?.reviewer?.name || creatorName;
   const rejectionNotes = task.rejection_notes || task.feedback_text || task.feedbackLogs?.[0]?.feedback_text || '';
+  const taskLink = task.id
+    ? `${window.location.origin}/quick-tasks?task_id=${task.id}`
+    : `${window.location.origin}/quick-tasks`;
 
   const templateData = {
     // الوسوم الأساسية
     task_title: taskTitle,
     deadline: deadlineStr,
+    due_date: deadlineStr,
+    ...timeVars,
     assignee_name: assigneeName,
     creator_name: creatorName,
     reviewer_name: reviewerName,
@@ -101,7 +93,10 @@ export const getWhatsAppPayload = (event, task = {}) => {
     employee_name: assigneeName,
     user_name: assigneeName,
     manager_name: creatorName,
+    link: taskLink,
   };
+
+  const shiftLine = timeVars.shift_note ? `\n${timeVars.shift_note}` : '';
 
   const eventMap = {
     created: {
@@ -109,16 +104,16 @@ export const getWhatsAppPayload = (event, task = {}) => {
       role: 'الموظف المُكلَّف',
       recipientName: assigneeName,
       phone: task.assignee_phone || task.assignee?.phone || '',
-      defaultTitle: 'مهمة سريعة جديدة ⚡',
-      fallback: `مرحباً ${assigneeName} 👋،\nتم إسناد مهمة سريعة جديدة لك بعنوان: *${taskTitle}*.\n⏰ *الديدلاين:* ${deadlineStr}\nيرجى الدخول للنظام لمراجعتها.`
+      defaultTitle: `مهمة سريعة جديدة (${timeVars.deadline_status}) ⚡`,
+      fallback: `مرحباً ${assigneeName} 👋،\nتم إسناد مهمة سريعة جديدة لك بعنوان: *${taskTitle}*.\n⏰ *آخرك في التسليم:* ${deadlineStr}\n⌛ *الوقت المتبقي:* ${timeVars.time_remaining} (${timeVars.deadline_status})${shiftLine}\n\nيرجى الدخول للنظام والبدء فوراً قبل انتهاء المهلة.`
     },
     submitted: {
       key: 'quick_task_submitted',
       role: 'المدير / المشرف',
       recipientName: creatorName,
       phone: task.creator_phone || task.creator?.phone || '',
-      defaultTitle: 'تسليم مهمة سريعة للمراجعة 🚀',
-      fallback: `مرحباً ${creatorName} 👋،\nقام ${assigneeName} للتو بتسليم المهمة السريعة: *${taskTitle}* للمراجعة.\nيرجى الدخول للنظام لاعتمادها.`
+      defaultTitle: `تسليم مهمة سريعة (${timeVars.deadline_status}) 🚀`,
+      fallback: `مرحباً ${creatorName} 👋،\nقام ${assigneeName} بتسليم المهمة السريعة: *${taskTitle}* للمراجعة.\n⏰ *الديدلاين المحدد:* ${deadlineStr}\n⌛ *موقف التسليم:* ${timeVars.time_remaining}\n🕒 *وقت التسليم:* ${timeVars.sent_at}${shiftLine}\n\nيرجى الدخول للنظام لمراجعتها واعتمادها.`
     },
     approved: {
       key: 'quick_task_approved',
@@ -126,15 +121,15 @@ export const getWhatsAppPayload = (event, task = {}) => {
       recipientName: assigneeName,
       phone: task.assignee_phone || task.assignee?.phone || '',
       defaultTitle: 'اعتماد مهمة سريعة ✅',
-      fallback: `عاش يا ${assigneeName} 👏،\nتم اعتماد وتسلم المهمة السريعة: *${taskTitle}* بنجاح.\nشكراً لمجهودك!`
+      fallback: `عاش يا ${assigneeName} 👏،\nتم اعتماد واكتمال المهمة السريعة: *${taskTitle}* بنجاح.\n⏰ *الموعد المحدد:* ${deadlineStr}\n⌛ *موقف الالتزام:* ${timeVars.time_remaining}\n\nشكراً لمجهودك والتزامك!`
     },
     rejected: {
       key: 'quick_task_rejected',
       role: 'الموظف المنفذ',
       recipientName: assigneeName,
       phone: task.assignee_phone || task.assignee?.phone || '',
-      defaultTitle: 'ملاحظات على المهمة السريعة ⚠️',
-      fallback: `مرحباً ${assigneeName} ⚠️،\nتم ترك ملاحظات ورفض المهمة السريعة: *${taskTitle}*.\nيرجى الدخول للنظام والاستماع للملاحظات للتعديل.`
+      defaultTitle: `ملاحظات على المهمة السريعة (${timeVars.deadline_status}) ⚠️`,
+      fallback: `مرحباً ${assigneeName} ⚠️،\nتم ترك ملاحظات ورفض المهمة السريعة: *${taskTitle}*.\n⏰ *آخرك لإعادة التسليم:* ${deadlineStr}\n⌛ *الموقف الزمني:* ${timeVars.time_remaining} (${timeVars.deadline_status})${shiftLine}\n\nيرجى الدخول للنظام والاستماع للملاحظات وتعديلها قبل انتهاء الوقت.`
     }
   };
 

@@ -62,24 +62,18 @@
       </div>
 
       <div class="rail-stats-card">
+        <button
+          v-for="mod in visibleArchiveModules"
+          :key="`stat-${mod.key}`"
+          type="button"
+          class="stats-row stats-row-btn"
+          @click="openModuleFolder(mod.key)"
+        >
+          <span>{{ mod.icon }} {{ mod.label }}</span>
+          <strong>{{ stats[mod.key] || 0 }}</strong>
+        </button>
         <div class="stats-row">
-          <span>المشاريع المؤرشفة</span>
-          <strong>{{ stats.projects || 0 }}</strong>
-        </div>
-        <div class="stats-row">
-          <span>خطط المحتوى</span>
-          <strong>{{ stats.content_plans || 0 }}</strong>
-        </div>
-        <div class="stats-row">
-          <span>جداول المنشورات</span>
-          <strong>{{ stats.plan_posts || 0 }}</strong>
-        </div>
-        <div class="stats-row">
-          <span>المهام السريعة</span>
-          <strong>{{ stats.quick_tasks || 0 }}</strong>
-        </div>
-        <div class="stats-row">
-          <span>خزنة المدير</span>
+          <span>🔒 خزنة المدير</span>
           <strong>{{ stats.external_items || 0 }}</strong>
         </div>
         <div class="auto-status-chip" :class="{ on: autoArchiveEnabled }">
@@ -160,10 +154,9 @@
         <div class="filters-row">
           <select v-model="filters.type" class="drive-select" @change="fetchBrowse">
             <option value="all">كل الأنواع</option>
-            <option value="projects">📁 المشاريع</option>
-            <option value="content_plans">🗓️ خطط المحتوى</option>
-            <option value="plan_posts">📊 جداول المنشورات</option>
-            <option value="quick_tasks">⚡ المهام السريعة</option>
+            <option v-for="mod in visibleArchiveModules" :key="`opt-${mod.key}`" :value="mod.key">
+              {{ mod.icon }} {{ mod.label }}
+            </option>
             <option value="external_file">📎 ملفات مرفقة</option>
             <option value="external_link">🔗 روابط خارجية</option>
             <option value="external_note">📝 ملاحظات أرشيف</option>
@@ -220,12 +213,21 @@
         </div>
 
         <template v-else>
-          <!-- Real Folders + Virtual Year/Month Folders -->
-          <section v-if="folders.length > 0 || virtualFolders.length > 0" class="drive-section">
-            <div class="section-heading">المجلدات</div>
+          <!-- Real Folders & Subfolders -->
+          <section v-if="folders.length > 0" class="drive-section">
+            <div class="section-heading">
+              <span>{{ currentFolderId === null ? 'أقسام النظام والمجلدات' : 'المجلدات الفرعية' }} ({{ folders.length }})</span>
+              <button
+                v-if="can('archive.vault') && currentYear === null"
+                type="button"
+                class="select-all-link"
+                @click="openFolderModal()"
+              >
+                ＋ مجلد فرعي هنا
+              </button>
+            </div>
 
             <div class="folders-grid">
-              <!-- Real Folders -->
               <div
                 v-for="folder in folders"
                 :key="`f-${folder.id}`"
@@ -244,8 +246,16 @@
                 <div class="folder-name">{{ folder.name }}</div>
                 <div class="folder-meta">{{ folder.items_count || 0 }} عنصر</div>
               </div>
+            </div>
+          </section>
 
-              <!-- Virtual Auto Year/Month Folders -->
+          <!-- Virtual Auto Year/Month Folders -->
+          <section v-if="virtualFolders.length > 0" class="drive-section">
+            <div class="section-heading">
+              <span>التصنيف التلقائي حسب التاريخ</span>
+            </div>
+
+            <div class="folders-grid">
               <div
                 v-for="vf in virtualFolders"
                 :key="`vf-${vf.year}-${vf.month || 'all'}`"
@@ -324,7 +334,7 @@
                       ↗️
                     </button>
                     <button
-                      v-if="item.item_kind === 'system' && can('archive.manage')"
+                      v-if="item.item_kind === 'system' && canManageModuleItem(item)"
                       type="button"
                       title="استعادة للنظام"
                       @click="restoreSingle(item)"
@@ -407,7 +417,7 @@
                           ⬇️
                         </button>
                         <button
-                          v-if="item.item_kind === 'system' && can('archive.manage')"
+                          v-if="item.item_kind === 'system' && canManageModuleItem(item)"
                           type="button"
                           class="tbl-btn restore"
                           title="استعادة"
@@ -443,9 +453,19 @@
                   : 'تصل العناصر المكتملة إلى هنا تلقائياً عند انتهاء مهلتها، أو يمكنك أرشفة ملفاتك ومجلداتك الخاصة يدوياً.'
               }}
             </p>
-            <button v-if="currentFolderId !== null" type="button" class="btn-glass" @click="navigateRoot">
-              العودة للأرشيف الرئيسي
-            </button>
+            <div class="empty-actions-row">
+              <button
+                v-if="can('archive.vault') && currentYear === null && !searchQuery"
+                type="button"
+                class="btn-drive-new empty-sub-btn"
+                @click="openFolderModal()"
+              >
+                ＋ إنشاء مجلد فرعي هنا
+              </button>
+              <button v-if="currentFolderId !== null" type="button" class="btn-glass" @click="navigateRoot">
+                العودة للأرشيف الرئيسي
+              </button>
+            </div>
           </div>
         </template>
       </div>
@@ -500,6 +520,12 @@
         <div v-if="inspectedItem.archive_reason" class="meta-block">
           <label>{{ inspectedItem.item_kind === 'external' ? 'الوصف / الملاحظة' : 'سبب الأرشفة' }}</label>
           <p class="note-box">{{ inspectedItem.archive_reason }}</p>
+        </div>
+
+        <div v-if="inspectedItem.item_type === 'client_credential'" class="meta-block">
+          <p class="note-box">
+            🔒 بيانات الدخول وكلمات المرور محمية ومخفية داخل الأرشيف العام؛ قم باستعادة الحساب إلى خزنة العملاء لعرض التفاصيل المشفرة.
+          </p>
         </div>
 
         <div v-if="inspectedItem.meta?.file_name" class="meta-block">
@@ -723,46 +749,27 @@
       </form>
     </BaseModal>
 
-    <!-- Modal 3: Move-To Folder Picker -->
-    <BaseModal
+    <!-- Modal 3: File-Manager Move-To Folder Picker -->
+    <ArchiveFilePickerModal
       v-model="moveModal.open"
-      :title="`نقل (${moveModal.items.length}) عنصر إلى مجلد`"
-      max-width="480px"
-    >
-      <div class="move-tree-box">
-        <button
-          type="button"
-          class="rail-root-btn"
-          :class="{ active: moveModal.targetFolderId === null }"
-          @click="moveModal.targetFolderId = null"
-        >
-          <span>🏠</span>
-          <span>المجلد الافتراضي / الرئيسي</span>
-        </button>
-        <ArchiveFolderTreeNode
-          v-for="node in folderTree"
-          :key="`mv-${node.id}`"
-          :node="node"
-          :selected-id="moveModal.targetFolderId"
-          @select="moveModal.targetFolderId = $event.id"
-        />
-      </div>
-
-      <template #footer>
-        <button type="button" class="btn-glass" @click="moveModal.open = false">إلغاء</button>
-        <button type="button" class="btn-drive-new" :disabled="savingModal" @click="confirmMoveItems">
-          {{ savingModal ? 'جاري النقل...' : 'تأكيد النقل' }}
-        </button>
-      </template>
-    </BaseModal>
+      mode="move"
+      :module-key="moveModalModuleKey"
+      :item-title="`نقل (${moveModal.items.length}) عنصر`"
+      :confirm-title="`نقل (${moveModal.items.length}) عنصر إلى مجلد`"
+      :initial-folder-id="moveModal.targetFolderId"
+      :loading="savingModal"
+      @confirm="confirmMoveItems"
+      @cancel="refreshMeta"
+    />
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue';
+import { ref, reactive, computed, onMounted, watch } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import archiveApi from '../api/archiveApi';
 import ArchiveFolderTreeNode from '../components/ArchiveFolderTreeNode.vue';
+import ArchiveFilePickerModal from '../components/ArchiveFilePickerModal.vue';
 import BaseModal from '@/components/ui/BaseModal.vue';
 import SearchInput from '@/components/ui/SearchInput.vue';
 import { usePermissions } from '@/composables/usePermissions';
@@ -780,6 +787,51 @@ const runningAuto = ref(false);
 const savingModal = ref(false);
 const showNewMenu = ref(false);
 const viewMode = ref('grid');
+
+const ARCHIVE_SYSTEM_MODULES = [
+  { key: 'projects', itemType: 'project', label: 'المشاريع', icon: '📁', canShow: () => true },
+  { key: 'content_plans', itemType: 'content_plan', label: 'خطط المحتوى', icon: '🗓️', canShow: () => true },
+  { key: 'plan_posts', itemType: 'plan_post', label: 'جداول المنشورات', icon: '📊', canShow: () => true },
+  { key: 'quick_tasks', itemType: 'quick_task', label: 'المهام السريعة', icon: '⚡', canShow: () => true },
+  { key: 'clients', itemType: 'client', label: 'العملاء والشركات', icon: '🏢', canShow: () => true },
+  {
+    key: 'client_credentials',
+    itemType: 'client_credential',
+    label: 'خزنة العملاء',
+    icon: '🔐',
+    canShow: () => can('vault.view') || can('vault.manage'),
+  },
+  { key: 'quotations', itemType: 'quotation', label: 'عروض الأسعار والفواتير', icon: '📄', canShow: () => true },
+  { key: 'pricing_services', itemType: 'pricing_service', label: 'خدمات التسعير', icon: '🏷️', canShow: () => true },
+  { key: 'subscriptions', itemType: 'subscription', label: 'اشتراكات الشركة', icon: '💳', canShow: () => true },
+  { key: 'departments', itemType: 'department', label: 'إدارة الأقسام', icon: '🏛️', canShow: () => true },
+  { key: 'users', itemType: 'user', label: 'إدارة المستخدمين', icon: '👥', canShow: () => true },
+];
+
+const visibleArchiveModules = computed(() =>
+  ARCHIVE_SYSTEM_MODULES.filter((mod) => mod.canShow())
+);
+
+function canManageModuleItem(item) {
+  if (!can('archive.manage')) return false;
+  if (item?.module_key === 'client_credentials') {
+    return can('vault.manage');
+  }
+  return true;
+}
+
+function openModuleFolder(moduleKey) {
+  const matched = folderTree.value.find((f) => f.module_key === moduleKey);
+  if (matched) {
+    currentFolderId.value = matched.id;
+    currentYear.value = null;
+    currentMonth.value = null;
+    searchQuery.value = '';
+    searchInput.value = '';
+    filters.type = 'all';
+    fetchBrowse();
+  }
+}
 
 const stats = ref({});
 const autoArchiveEnabled = ref(true);
@@ -842,6 +894,13 @@ const moveModal = reactive({
   open: false,
   targetFolderId: null,
   items: [],
+});
+
+const moveModalModuleKey = computed(() => {
+  const keys = Array.from(
+    new Set(moveModal.items.map((i) => i.module_key).filter((k) => k && k !== 'external'))
+  );
+  return keys.length === 1 ? keys[0] : '';
 });
 
 async function refreshMeta() {
@@ -1151,12 +1210,13 @@ function openMoveModal(itemsToMove) {
   moveModal.open = true;
 }
 
-async function confirmMoveItems() {
+async function confirmMoveItems(selection) {
   if (!moveModal.items.length) return;
+  const targetFolderId = selection && 'folderId' in selection ? selection.folderId : moveModal.targetFolderId;
   savingModal.value = true;
   try {
     const payload = {
-      folder_id: moveModal.targetFolderId,
+      folder_id: targetFolderId ?? null,
       items: moveModal.items.map((i) => ({
         module_key: i.module_key,
         id: i.id,
@@ -1225,11 +1285,10 @@ async function triggerAutoArchive() {
 }
 
 function getItemIcon(item) {
+  const matched = ARCHIVE_SYSTEM_MODULES.find((m) => m.itemType === item.item_type);
+  if (matched) return matched.icon;
+
   switch (item.item_type) {
-    case 'project': return '📁';
-    case 'content_plan': return '🗓️';
-    case 'plan_post': return '📊';
-    case 'quick_task': return '⚡';
     case 'file': return '📎';
     case 'link': return '🔗';
     case 'note': return '📝';
@@ -1242,15 +1301,48 @@ function isPreviewableMime(mime) {
   return mime.startsWith('image/') || mime === 'application/pdf' || mime.startsWith('audio/') || mime === 'video/mp4';
 }
 
-onMounted(async () => {
-  await refreshMeta();
+function findFolderInTree(nodes, targetId) {
+  for (const node of nodes || []) {
+    if (Number(node.id) === Number(targetId)) return node;
+    const nested = findFolderInTree(node.children || [], targetId);
+    if (nested) return nested;
+  }
+  return null;
+}
+
+function applyRouteQueryTarget() {
+  const rawFolderId = route.query.folder_id ? Number(route.query.folder_id) : null;
+  if (rawFolderId && findFolderInTree(folderTree.value, rawFolderId)) {
+    currentFolderId.value = rawFolderId;
+    currentYear.value = null;
+    currentMonth.value = null;
+    return;
+  }
+
   const targetModule = route.query.module ? String(route.query.module) : null;
   if (targetModule) {
     const matched = folderTree.value.find((f) => f.module_key === targetModule);
     if (matched) {
       currentFolderId.value = matched.id;
+      currentYear.value = null;
+      currentMonth.value = null;
     }
   }
+}
+
+watch(
+  () => [route.query.folder_id, route.query.module],
+  () => {
+    if (folderTree.value.length > 0) {
+      applyRouteQueryTarget();
+      fetchBrowse();
+    }
+  }
+);
+
+onMounted(async () => {
+  await refreshMeta();
+  applyRouteQueryTarget();
   await fetchBrowse();
 });
 </script>
@@ -1428,6 +1520,24 @@ onMounted(async () => {
   flex-direction: column;
   gap: 6px;
   font-size: 0.8rem;
+  max-height: 290px;
+  overflow-y: auto;
+}
+
+.stats-row-btn {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 4px 6px;
+  border-radius: 6px;
+  text-align: right;
+  transition: background 0.15s;
+}
+
+.stats-row-btn:hover {
+  background: rgba(56, 189, 248, 0.12);
 }
 
 .stats-row {
@@ -1815,6 +1925,13 @@ onMounted(async () => {
 .type-content_plan { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; }
 .type-plan_post { background: rgba(167, 139, 250, 0.18); color: #c4b5fd; }
 .type-quick_task { background: rgba(251, 191, 36, 0.18); color: #fde68a; }
+.type-client { background: rgba(6, 182, 212, 0.18); color: #67e8f9; }
+.type-client_credential { background: rgba(16, 185, 129, 0.2); color: #34d399; }
+.type-quotation { background: rgba(245, 158, 11, 0.18); color: #fcd34d; }
+.type-pricing_service { background: rgba(236, 72, 153, 0.18); color: #f472b6; }
+.type-subscription { background: rgba(139, 92, 246, 0.2); color: #c4b5fd; }
+.type-department { background: rgba(99, 102, 241, 0.2); color: #a5b4fc; }
+.type-user { background: rgba(239, 68, 68, 0.18); color: #fca5a5; }
 .type-file { background: rgba(236, 72, 153, 0.16); color: #f9a8d4; }
 .type-link { background: rgba(99, 102, 241, 0.18); color: #a5b4fc; }
 .type-note { background: rgba(45, 212, 191, 0.16); color: #5eead4; }
@@ -2245,15 +2362,16 @@ onMounted(async () => {
   color: #e0f2fe;
 }
 
-.move-tree-box {
-  max-height: 280px;
-  overflow-y: auto;
-  border: 1px solid rgba(148, 163, 184, 0.18);
-  border-radius: 12px;
-  padding: 8px;
+.empty-actions-row {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.empty-sub-btn {
+  width: auto;
 }
 
 .modal-foot {

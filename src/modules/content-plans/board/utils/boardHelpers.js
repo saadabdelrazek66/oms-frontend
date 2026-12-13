@@ -167,6 +167,9 @@ export const formatDeliveryDate = (dateString) => {
 export const resolvePlanDriveFolder = (plan, kind) => {
   if (!plan) return null
   const isReview = kind === 'review'
+  const postDirect = isReview ? plan.post_folders?.review_link : plan.post_folders?.final_delivery_link
+  if (typeof postDirect === 'string' && postDirect.trim()) return postDirect.trim()
+
   const direct = isReview ? plan.folders?.review_link : plan.folders?.final_delivery_link
   if (typeof direct === 'string' && direct.trim()) return direct.trim()
 

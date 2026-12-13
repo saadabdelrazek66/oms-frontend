@@ -326,6 +326,15 @@
                     ✏️
                   </button>
                   <button
+                    v-if="can('archive.manage')"
+                    type="button"
+                    class="icon-action-btn archive"
+                    title="أرشفة الاشتراك وإيقاف تنبيهاته"
+                    @click="archiveSubscription(sub)"
+                  >
+                    🗄️
+                  </button>
+                  <button
                     v-if="can('subscriptions.delete')"
                     type="button"
                     class="icon-action-btn delete"
@@ -397,6 +406,9 @@
             </button>
             <button v-if="can('subscriptions.edit')" type="button" class="mob-btn edit" @click="openEditModal(sub)">
               ✏️
+            </button>
+            <button v-if="can('archive.manage')" type="button" class="mob-btn archive" title="أرشفة الاشتراك" @click="archiveSubscription(sub)">
+              🗄️
             </button>
             <button v-if="can('subscriptions.delete')" type="button" class="mob-btn delete" @click="handleDelete(sub)">
               🗑️
@@ -480,11 +492,13 @@ import BrowserPermissionBanner from '../components/BrowserPermissionBanner.vue';
 import SubscriptionFormModal from '../components/SubscriptionFormModal.vue';
 import SubscriptionRenewModal from '../components/SubscriptionRenewModal.vue';
 import SubscriptionDetailsDrawer from '../components/SubscriptionDetailsDrawer.vue';
+import { useQuickArchive } from '@/modules/archive/composables/useQuickArchive';
 
 const route = useRoute();
 const router = useRouter();
 const { can } = usePermissions();
 const { isGranted: isBrowserGranted } = useBrowserNotifications();
+const { archiveItem: quickArchive } = useQuickArchive();
 
 const {
   items,
@@ -625,6 +639,19 @@ const openRenewFromDrawer = (sub) => {
 
 const handleTestAlert = async (sub) => {
   await testSubscriptionAlert(sub.id);
+};
+
+const archiveSubscription = (sub) => {
+  quickArchive({
+    moduleKey: 'subscriptions',
+    id: sub.id,
+    title: sub.name,
+    defaultReason: 'أرشفة اشتراك من لوحة الاشتراكات',
+    confirmMessage: `هل تريد أرشفة اشتراك "${sub.name}"؟ ستتوقف التذكيرات التلقائية عنه فوراً مع الاحتفاظ الكامل بسجل تجديداته.`,
+    onSuccess: async () => {
+      await fetchSubscriptions(pagination.current_page);
+    },
+  });
 };
 
 const handleDelete = async (sub) => {

@@ -4,10 +4,25 @@
       <div class="breadcrumbs">
         <router-link to="/plan-contents">محتويات الخطط</router-link>
         <span>/</span>
-        <span>لوحة المحتوى التفصيلية</span>
+        <span>{{ plan?.name || 'لوحة المحتوى التفصيلية' }}</span>
       </div>
-      <h2>مصنع المحتوى (Spreadsheet)</h2>
-      <p>تعديل فوري، تعبئة سريعة، وحفظ تلقائي لجميع خلايا الخطة.</p>
+      <div class="plan-title-row">
+        <h2>{{ plan?.name || 'مصنع المحتوى (Spreadsheet)' }}</h2>
+        <span v-if="plan?.id" class="plan-id-badge" title="رقم الخطة في النظام">#{{ plan.id }}</span>
+      </div>
+      <div v-if="plan" class="plan-meta-pills">
+        <span v-if="plan.client?.name" class="plan-meta-pill client-pill">
+          🏢 {{ plan.client.name }}
+        </span>
+        <span v-if="plan.plan_type" class="plan-meta-pill type-pill">
+          📋 {{ plan.plan_type }}
+        </span>
+        <span v-if="plan.start_date || plan.end_date" class="plan-meta-pill date-pill">
+          📅 {{ formatPlanDate(plan.start_date) }} — {{ formatPlanDate(plan.end_date) }}
+        </span>
+        <span class="plan-meta-hint">تعديل فوري وحفظ تلقائي لخلايا الخطة</span>
+      </div>
+      <p v-else>تعديل فوري، تعبئة سريعة، وحفظ تلقائي لجميع خلايا الخطة.</p>
     </div>
 
     <div
@@ -94,6 +109,7 @@ import GoogleDriveIcon from '@/components/ui/GoogleDriveIcon.vue'
 import { formatExternalUrl } from '@/utils/driveValidation'
 
 defineProps({
+  plan: { type: Object, default: null },
   urgentCount: { type: Number, default: 0 },
   urgentText: { type: String, default: '' },
   reviewFolderLink: { type: String, default: null },
@@ -101,6 +117,11 @@ defineProps({
   saving: { type: Boolean, default: false },
   addDisabled: { type: Boolean, default: false },
 })
+
+const formatPlanDate = (val) => {
+  if (!val) return '—'
+  return String(val).slice(0, 10)
+}
 
 defineEmits(['scroll-urgent', 'open-archive', 'add-row'])
 </script>

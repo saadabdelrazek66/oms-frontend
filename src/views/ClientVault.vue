@@ -357,6 +357,7 @@
       @close="closeClientAccountsModal"
       @add="openCredModal"
       @edit="openCredModal"
+      @archive="archiveCred"
       @delete="deleteCred"
       @copy="copyToClipboard"
       @exported="resetInactivityTimer"
@@ -553,6 +554,9 @@ import VaultSecurityModal from '@/components/VaultSecurityModal.vue';
 import alertService from '@/services/alertService';
 import { extractContactList, extractFirstEmail, extractFirstPhone } from '@/utils/contactFormat';
 import { downloadVaultExcel, extractBlobApiError } from '@/utils/vaultExport';
+import { useQuickArchive } from '@/modules/archive/composables/useQuickArchive';
+
+const { archiveItem: quickArchive } = useQuickArchive();
 
 // إعداد مفتاح التشفير (يجب أن يطابق الباك إند تماماً)
 const SECRET_KEY = CryptoJS.enc.Utf8.parse('OctoSpaceSecureVaultKey2026!@#$*');
@@ -1322,6 +1326,20 @@ const saveCredential = async () => {
     loadingAction.value = false;
     resetInactivityTimer();
   }
+};
+
+const archiveCred = (cred, client) => {
+  quickArchive({
+    moduleKey: 'client_credentials',
+    id: cred.id,
+    title: `${cred.platform}${client?.name ? ` (${client.name})` : ''}`,
+    defaultReason: 'أرشفة حساب من خزنة العملاء',
+    confirmMessage: `هل تريد أرشفة حساب "${cred.platform}"؟ سيتم نقله إلى الأرشيف المركزي مع إخفاء كلمة المرور وبيانات الدخول بالكامل، ويمكنك استعادته لاحقاً.`,
+    onSuccess: () => {
+      fetchVaultClients();
+    },
+  });
+  resetInactivityTimer();
 };
 
 const deleteCred = async (id) => {

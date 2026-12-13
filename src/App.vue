@@ -17,12 +17,14 @@
 
   <RouterView />
   <GlobalAlertsProvider />
+  <GlobalArchivePickerHost />
 </template>
 
 <script setup>
 import { onMounted, computed } from 'vue';
 import { RouterView } from 'vue-router';
 import GlobalAlertsProvider from './components/GlobalAlertsProvider.vue';
+import GlobalArchivePickerHost from './modules/archive/components/GlobalArchivePickerHost.vue';
 import { useSystemSettings } from './composables/useSystemSettings';
 import { useAuthStore } from './stores/authStore';
 import api from './axios';

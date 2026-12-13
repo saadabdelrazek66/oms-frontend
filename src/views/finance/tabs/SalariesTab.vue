@@ -131,6 +131,25 @@
         </div>
       </div>
 
+      <!-- حارس الحضور والانصراف قبل صرف الرواتب -->
+      <div
+        v-if="Number(payrollSheet.summary?.total_incomplete_attendance_days || 0) > 0"
+        class="payroll-attendance-guardrail"
+      >
+        <div class="guardrail-copy">
+          <strong>⚠️ تنبيه مراجعة الحضور قبل الصرف</strong>
+          <p>
+            يوجد <strong>{{ payrollSheet.summary.employees_with_incomplete_attendance_count }}</strong>
+            موظف لديهم إجمالي
+            <strong>{{ payrollSheet.summary.total_incomplete_attendance_days }}</strong>
+            سجل «لم يسجل انصراف» غير مسوّى خلال شهر {{ payrollMonth }}. يُنصح بمراجعتها وتسويتها أولاً لضمان دقة ساعات العمل.
+          </p>
+        </div>
+        <router-link to="/attendance?tab=team" class="guardrail-link-btn">
+          مراجعة سجلات الحضور ←
+        </router-link>
+      </div>
+
       <!-- جدول الموظفين ومسير الأجور -->
       <div class="finance-table-card">
         <div class="card-heading">
@@ -214,6 +233,9 @@
                     <span v-if="Number(emp.unpaid_leave_deduction_estimate || 0) > 0">
                       (خصم مقترح: {{ Number(emp.unpaid_leave_deduction_estimate).toLocaleString() }} ج.م)
                     </span>
+                  </div>
+                  <div v-if="Number(emp.attendance_summary?.incomplete_days || emp.incomplete_attendance_days || 0) > 0" class="incomplete-att-hint">
+                    ⚠️ بدون انصراف: {{ Number(emp.attendance_summary?.incomplete_days || emp.incomplete_attendance_days) }} يوم غير مسوّى
                   </div>
                 </td>
                 <td>
@@ -748,11 +770,25 @@ const fetchCommissionsSheet = async () => {
   }
 }
 
-const handlePaySalary = (emp) => {
+const handlePaySalary = async (emp) => {
   if (emp.is_paid) {
     alertService.toast(`⚠️ تم بالفعل صرف راتب شهر (${payrollMonth.value}) للموظف (${emp.user_name || emp.name}) مسبقاً!`, 'warning')
     return
   }
+
+  const incompleteDays = Number(emp.attendance_summary?.incomplete_days || emp.incomplete_attendance_days || 0)
+  if (incompleteDays > 0) {
+    const confirmed = await alertService.confirm({
+      title: '⚠️ تنبيه: سجلات حضور غير مكتملة',
+      message: `الموظف (${emp.user_name || emp.name}) لديه (${incompleteDays}) يوم "لم يسجل انصراف" غير مسوّى خلال شهر ${payrollMonth.value}. هل تريد المتابعة لصرف الراتب رغم ذلك أم تفضّل مراجعة وتسوية السجلات أولاً؟`,
+      type: 'warning',
+      confirmText: 'متابعة لصرف الراتب',
+      cancelText: 'تراجع للمراجعة',
+      isDestructive: false,
+    })
+    if (!confirmed) return
+  }
+
   emit('open-salary-modal', emp)
 }
 
@@ -1371,6 +1407,58 @@ defineExpose({
   background: rgba(245, 158, 11, 0.14);
   color: #fbbf24;
   border: 1px solid rgba(245, 158, 11, 0.28);
+}
+
+.incomplete-att-hint {
+  margin-top: 5px;
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  background: rgba(239, 68, 68, 0.14);
+  color: #fca5a5;
+  border: 1px solid rgba(239, 68, 68, 0.35);
+}
+
+.payroll-attendance-guardrail {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 13px 16px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.14), rgba(239, 68, 68, 0.1));
+  border: 1px solid rgba(245, 158, 11, 0.4);
+}
+
+.guardrail-copy strong {
+  color: #fde68a;
+  font-size: 13.5px;
+}
+
+.guardrail-copy p {
+  margin: 4px 0 0;
+  color: #e2e8f0;
+  font-size: 12.5px;
+}
+
+.guardrail-link-btn {
+  padding: 7px 13px;
+  border-radius: 9px;
+  background: rgba(245, 158, 11, 0.2);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #fde68a;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.guardrail-link-btn:hover {
+  background: rgba(245, 158, 11, 0.3);
 }
 
 @media (max-width: 640px) {

@@ -90,6 +90,16 @@
                     <span aria-hidden="true">✎</span>
                   </button>
                   <button
+                    v-if="can('archive.manage')"
+                    class="action archive"
+                    type="button"
+                    aria-label="أرشفة القسم"
+                    title="نقل القسم إلى الأرشيف"
+                    @click="archiveDepartment(dept)"
+                  >
+                    <span aria-hidden="true">🗄️</span>
+                  </button>
+                  <button
                     class="action delete"
                     type="button"
                     aria-label="حذف القسم"
@@ -176,6 +186,12 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import api from '../axios'
 import alertService from '../services/alertService'
 import UserAvatar from '@/components/ui/UserAvatar.vue'
+import { usePermissions } from '@/composables/usePermissions'
+import { useQuickArchive } from '@/modules/archive/composables/useQuickArchive'
+import { invalidateOptionsCache } from '@/utils/optionsCache'
+
+const { can } = usePermissions()
+const { archiveItem: quickArchive } = useQuickArchive()
 
 const departments = ref([])
 const loading = ref(true)
@@ -252,6 +268,20 @@ const saveDepartment = async () => {
   } finally {
     saving.value = false
   }
+}
+
+const archiveDepartment = (dept) => {
+  quickArchive({
+    moduleKey: 'departments',
+    id: dept.id,
+    title: dept.name,
+    defaultReason: 'أرشفة يدوية من شاشة إدارة الأقسام',
+    confirmMessage: `هل تريد أرشفة قسم "${dept.name}"؟ سيختفي من قوائم التعيين الجديدة مع الحفاظ على تاريخ مشاريعه وموظفيه.`,
+    onSuccess: (archivedId) => {
+      invalidateOptionsCache('/departments/list-all')
+      departments.value = departments.value.filter((d) => d.id !== archivedId)
+    },
+  })
 }
 
 const deleteDepartment = async (id) => {

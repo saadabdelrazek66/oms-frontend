@@ -2,6 +2,7 @@ import { ref, computed } from 'vue';
 import api from '../axios';
 import { useSystemSettings } from './useSystemSettings';
 import { formatWhatsAppPhone, buildWhatsAppUrl } from '@/utils/whatsapp';
+import { formatClockLabelAr } from '@/utils/timeHelper';
 
 const CACHE_KEY = 'oms_notification_templates_cache';
 
@@ -93,10 +94,18 @@ export function useNotificationTemplates() {
       return typeof fallback === 'function' ? fallback(data) : fallback;
     }
 
+    const mergedData = {
+      sent_at: formatClockLabelAr(new Date()),
+      ...data,
+    };
+
     // استبدال المتغيرات {placeholder_key}
     let rendered = rawBody.replace(/\{([a-zA-Z0-9_]+)\}/g, (match, pKey) => {
-      return data[pKey] !== undefined && data[pKey] !== null ? String(data[pKey]) : '';
+      return mergedData[pKey] !== undefined && mergedData[pKey] !== null ? String(mergedData[pKey]) : '';
     });
+
+    // تقليص الأسطر الفارغة المتتالية الناتجة عن متغيرات اختيارية فارغة
+    rendered = rendered.replace(/\n{3,}/g, '\n\n');
 
     // إضافة تذييل الواتساب الموحد إذا تم طلبه وكان مفعل في إعدادات النظام
     if (withFooter) {

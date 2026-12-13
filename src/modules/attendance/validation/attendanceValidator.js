@@ -25,8 +25,26 @@ export function extractApiErrors(error, fallback = 'حدث خطأ أثناء ت�
     }
   }
   const firstFieldMsg = Object.values(fieldErrors)[0]
+  const rawErrMsg = typeof error?.message === 'string' ? error.message.trim() : ''
+  const isArabicClientMsg = /[\u0600-\u06FF]/.test(rawErrMsg)
+  const isNetworkErr = !error?.response && (error?.code === 'ERR_NETWORK' || error?.isAxiosError)
+
+  let resolvedMessage = firstFieldMsg || data?.message || ''
+  if (!resolvedMessage) {
+    if (isArabicClientMsg) {
+      resolvedMessage = rawErrMsg
+    } else if (isNetworkErr) {
+      resolvedMessage = 'تعذر الاتصال بالخادم، يرجى التأكد من اتصالك بالشبكة والمحاولة مجدداً.'
+    } else {
+      if (rawErrMsg) {
+        console.error('[Attendance Error]', error)
+      }
+      resolvedMessage = fallback
+    }
+  }
+
   return {
-    message: firstFieldMsg || data?.message || error?.message || fallback,
+    message: resolvedMessage,
     fieldErrors,
   }
 }
@@ -87,6 +105,16 @@ export function validatePolicyForm(form) {
     errors.auto_close_incomplete_after_hours = 'مدة الإغلاق التلقائي يجب أن تكون بين 6 و 48 ساعة.'
   }
 
+  const allowance = Number(form.monthly_forgot_checkout_allowance)
+  if (Number.isNaN(allowance) || allowance < 0 || allowance > 10) {
+    errors.monthly_forgot_checkout_allowance = 'رصيد السماح الشهري لنسيان الانصراف يجب أن يكون بين 0 و 10.'
+  }
+
+  const reminderDelay = Number(form.checkout_reminder_delay_minutes)
+  if (Number.isNaN(reminderDelay) || reminderDelay < 5 || reminderDelay > 180) {
+    errors.checkout_reminder_delay_minutes = 'مهلة التذكير بالانصراف يجب أن تكون بين 5 و 180 دقيقة.'
+  }
+
   const ips = Array.isArray(form.allowed_office_ips) ? form.allowed_office_ips : []
   const invalidIp = ips.find((entry) => !isValidIpRule(entry))
   if (invalidIp) {
@@ -140,11 +168,6 @@ export function validatePolicyForm(form) {
     errors.heartbeat_interval_seconds = 'فترة النبضة يجب أن تكون بين 30 و 1800 ثانية.'
   }
 
-  const idle = Number(form.idle_threshold_minutes)
-  if (Number.isNaN(idle) || idle < 1 || idle > 120) {
-    errors.idle_threshold_minutes = 'عتبة الخمول يجب أن تكون بين 1 و 120 دقيقة.'
-  }
-
   const checksCount = Number(form.remote_presence_checks_count)
   if (form.remote_presence_checks_enabled) {
     if (Number.isNaN(checksCount) || checksCount < 1 || checksCount > 6) {
@@ -192,6 +215,55 @@ export function validateFraudNote(note) {
   return ''
 }
 
+function validateCheckoutTimestampAgainstRecord(dateTimeStr, record, requiredMsg) {
+  if (!dateTimeStr) {
+    return requiredMsg
+  }
+  const outMs = new Date(dateTimeStr).getTime()
+  if (Number.isNaN(outMs)) {
+    return 'صيغة وقت الانصراف غير صالحة.'
+  }
+  if (outMs > Date.now() + 5 * 60 * 1000) {
+    return 'وقت الانصراف لا يمكن أن يكون في المستقبل.'
+  }
+  if (record?.check_in_at) {
+    const inMs = new Date(record.check_in_at).getTime()
+    if (!Number.isNaN(inMs)) {
+      if (outMs <= inMs) {
+        return 'وقت الانصراف يجب أن يكون بعد وقت الحضور الفعلي.'
+      }
+      if ((outMs - inMs) > 24 * 60 * 60 * 1000) {
+        return 'الفارق بين الحضور والانصراف لا يمكن أن يتجاوز 24 ساعة.'
+      }
+    }
+  }
+  return ''
+}
+
+export function validateRegularizationForm(form, record) {
+  const errors = {}
+  const timeErr = validateCheckoutTimestampAgainstRecord(
+    form?.requested_check_out_at,
+    record,
+    'يرجى تحديد وقت الانصراف الفعلي.'
+  )
+  if (timeErr) {
+    errors.requested_check_out_at = timeErr
+  }
+
+  const reason = String(form?.regularization_reason || '').trim()
+  if (reason.length < 5) {
+    errors.regularization_reason = 'يرجى كتابة سبب واضح (5 أحرف على الأقل).'
+  } else if (reason.length > 500) {
+    errors.regularization_reason = 'سبب التسوية يجب ألا يتجاوز 500 حرف.'
+  }
+
+  return {
+    valid: Object.keys(errors).length === 0,
+    errors,
+  }
+}
+
 export function validateResolveRecordForm(form, record) {
   const errors = {}
   const resType = String(form?.resolution_type || '')
@@ -201,27 +273,13 @@ export function validateResolveRecordForm(form, record) {
   }
 
   if (resType === 'manual_checkout') {
-    if (!form?.check_out_at) {
-      errors.check_out_at = 'وقت الانصراف مطلوب لاعتماد التسوية اليدوية.'
-    } else {
-      const outMs = new Date(form.check_out_at).getTime()
-      if (Number.isNaN(outMs)) {
-        errors.check_out_at = 'صيغة وقت الانصراف غير صالحة.'
-      } else {
-        if (outMs > Date.now() + 5 * 60 * 1000) {
-          errors.check_out_at = 'وقت الانصراف لا يمكن أن يكون في المستقبل.'
-        }
-        if (record?.check_in_at) {
-          const inMs = new Date(record.check_in_at).getTime()
-          if (!Number.isNaN(inMs)) {
-            if (outMs <= inMs) {
-              errors.check_out_at = 'وقت الانصراف يجب أن يكون بعد وقت الحضور الفعلي.'
-            } else if ((outMs - inMs) > 24 * 60 * 60 * 1000) {
-              errors.check_out_at = 'الفارق بين الحضور والانصراف لا يمكن أن يتجاوز 24 ساعة.'
-            }
-          }
-        }
-      }
+    const timeErr = validateCheckoutTimestampAgainstRecord(
+      form?.check_out_at,
+      record,
+      'وقت الانصراف مطلوب لاعتماد التسوية اليدوية.'
+    )
+    if (timeErr) {
+      errors.check_out_at = timeErr
     }
   }
 

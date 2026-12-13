@@ -20,6 +20,7 @@
 
   <section v-else class="spreadsheet-page" dir="rtl">
     <SpreadsheetHeader
+      :plan="currentPlan"
       :urgent-count="urgentPosts.length"
       :urgent-text="urgentText"
       :review-folder-link="reviewFolderLink"

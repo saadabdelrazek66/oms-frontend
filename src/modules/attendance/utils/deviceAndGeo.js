@@ -301,7 +301,7 @@ export async function verifyDevicePasskey(credentialId) {
 
   const targetId = credentialId || getStoredWebAuthnCredentialId()
   if (!targetId) {
-    throw new Error('لا يوجد مفتاح أمان (WebAuthn) مسجل على هذا المتصفح بعد.')
+    throw new Error('لا يوجد مفتاح أمان (WebAuthn) مربوط بهذا المتصفح بعد. يرجى النزول إلى قسم "أجهزتي المعتمدة وبصمة الأمان" وربط البصمة بجهازك أولاً ثم إعادة المحاولة.')
   }
 
   let assertion
@@ -333,6 +333,20 @@ export function formatMinutesAr(minutes) {
   if (h === 0) return `${m} د`
   if (m === 0) return `${h} س`
   return `${h} س ${m} د`
+}
+
+export function toLocalDateString(rawDate) {
+  if (!rawDate) return ''
+  const str = String(rawDate).trim()
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+    return str
+  }
+  const dt = new Date(str)
+  if (Number.isNaN(dt.getTime())) {
+    return str.slice(0, 10)
+  }
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`
 }
 
 export function formatClockTime(isoString) {

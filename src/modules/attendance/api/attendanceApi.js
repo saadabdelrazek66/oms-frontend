@@ -13,6 +13,8 @@ export const attendanceApi = {
   heartbeat: (payload) => api.post('/attendance/heartbeat', payload),
   respondPresenceCheck: (id, payload = {}) =>
     api.post(`/attendance/presence-checks/${id}/respond`, payload),
+  submitRegularization: (id, payload) =>
+    api.post(`/attendance/records/${id}/regularize`, payload),
   getMyRecords: (params = {}) => api.get('/attendance/my-records', { params }),
   getMyDevices: () => api.get('/attendance/my-devices'),
   registerWebAuthn: (deviceId, payload) =>

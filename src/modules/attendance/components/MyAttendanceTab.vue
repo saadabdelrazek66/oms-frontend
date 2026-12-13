@@ -37,6 +37,67 @@
       </div>
     </section>
 
+    <!-- Gentle Reminder After Shift End If Still Checked In -->
+    <section v-if="needsCheckoutReminder && todayRecord && !todayRecord.check_out_at" class="checkout-reminder-banner">
+      <div class="reminder-copy">
+        <strong>⏰ تذكير بتسجيل الانصراف</strong>
+        <p>انتهت ساعات الشيفت الرسمي وما زالت جلسة حضورك مفتوحة. إذا أنهيت عملك اليوم، يرجى تسجيل الانصراف الآن.</p>
+      </div>
+      <button
+        v-if="can('attendance.clock')"
+        type="button"
+        class="btn-amber"
+        :disabled="submittingClock"
+        @click="handleCheckOut"
+      >
+        تسجيل الانصراف الآن
+      </button>
+    </section>
+
+    <!-- Forgotten Previous Checkouts Alert & Quick Self-Service Regularization -->
+    <section v-if="pendingIncompleteRecords.length > 0 && can('attendance.clock')" class="incomplete-self-banner">
+      <div class="inc-self-head">
+        <div>
+          <strong>⚠️ لديك {{ pendingIncompleteRecords.length }} شيفت سابق بدون تسجيل انصراف</strong>
+          <p>يمكنك إرسال طلب تسوية لتحديد ساعة انصرافك الفعلية حتى لا تتأثر ساعات عملك أو راتبك.</p>
+        </div>
+        <span
+          v-if="(statusData?.policy?.monthly_forgot_checkout_allowance ?? 0) > 0"
+          class="allowance-chip"
+        >
+          رصيد السماح التلقائي الشهري: {{ statusData?.forgot_checkout_allowance_remaining ?? 0 }} / {{ statusData?.policy?.monthly_forgot_checkout_allowance ?? 0 }}
+        </span>
+      </div>
+
+      <div class="inc-self-list">
+        <div v-for="inc in pendingIncompleteRecords" :key="`inc-${inc.id}`" class="inc-self-row">
+          <div class="inc-self-info">
+            <strong>📅 {{ toLocalDateString(inc.work_date) }}</strong>
+            <span>• الحضور: {{ formatClockTime(inc.check_in_at) }}</span>
+            <span>• نهاية الشيفت: {{ shortTime(inc.expected_end_time || statusData?.expected_end_time) }}</span>
+            <span
+              v-if="inc.regularization_status"
+              class="status-pill"
+              :class="regularizationStatusClass(inc.regularization_status)"
+            >
+              {{ regularizationStatusLabel(inc.regularization_status) }}
+              <template v-if="inc.requested_check_out_at">
+                ({{ formatClockTime(inc.requested_check_out_at) }})
+              </template>
+            </span>
+          </div>
+          <button
+            v-if="!['approved', 'auto_excused'].includes(inc.regularization_status)"
+            type="button"
+            class="btn-primary-sm"
+            @click="openRegularizationModal(inc)"
+          >
+            {{ inc.regularization_status === 'pending' ? 'تعديل الطلب' : 'طلب تسوية الانصراف' }}
+          </button>
+        </div>
+      </div>
+    </section>
+
     <!-- Loading Skeleton / Error -->
     <div v-if="loadingStatus" class="att-card loading-box">
       جارٍ تحميل بيانات الحضور والشيفت الحالي...
@@ -81,7 +142,9 @@
               </button>
             </div>
 
-            <h3>حالة حضور اليوم ({{ statusData.work_date }})</h3>
+            <h3>
+              سجل حضور {{ statusData.is_overnight_open_shift && todayRecord ? `الشيفت المفتوح (${toLocalDateString(todayRecord.work_date)})` : `اليوم (${statusData.work_date})` }}
+            </h3>
             <p class="hero-subline">
               الـ IP المكتشف: <strong dir="ltr">{{ statusData.detected_ip || '—' }}</strong>
               <span class="sep">•</span>
@@ -143,11 +206,10 @@
           </div>
 
           <div class="metric-tile">
-            <span>نبضات النشاط</span>
+            <span>اتصال الجلسة</span>
             <strong>{{ formatMinutesAr(todayRecord.active_minutes) }}</strong>
-            <small :class="(todayRecord.idle_minutes || 0) >= 20 ? 'text-amber' : ''">
-              خمول: {{ formatMinutesAr(todayRecord.idle_minutes) }}
-            </small>
+            <small v-if="pendingCheck" class="text-amber">يوجد تحقق تواجد نشط الآن</small>
+            <small v-else>التحقق عبر الجلسة وتأكيدات التواجد</small>
           </div>
         </div>
 
@@ -302,11 +364,27 @@
             </thead>
             <tbody>
               <tr v-for="rec in myRecords" :key="rec.id">
-                <td><strong>{{ String(rec.work_date).slice(0, 10) }}</strong></td>
+                <td><strong>{{ toLocalDateString(rec.work_date) }}</strong></td>
                 <td>
-                  <span class="status-pill" :class="recordStatusClass(rec.status)">
-                    {{ recordStatusLabel(rec.status) }}
-                  </span>
+                  <div class="status-cell-stack">
+                    <span class="status-pill" :class="recordStatusClass(rec.status)">
+                      {{ recordStatusLabel(rec.status) }}
+                    </span>
+                    <span
+                      v-if="rec.regularization_status"
+                      class="reg-mini-note"
+                    >
+                      {{ regularizationStatusLabel(rec.regularization_status) }}
+                    </span>
+                    <button
+                      v-if="canRequestRegularizationForRow(rec)"
+                      type="button"
+                      class="btn-link-reg"
+                      @click="openRegularizationModal(rec)"
+                    >
+                      طلب تسوية الانصراف
+                    </button>
+                  </div>
                 </td>
                 <td>{{ formatClockTime(rec.check_in_at) }}</td>
                 <td>{{ formatClockTime(rec.check_out_at) }}</td>
@@ -398,11 +476,73 @@
         </div>
       </section>
     </template>
+
+    <!-- Self-Service Checkout Regularization Modal -->
+    <BaseModal
+      v-model="regModal.open"
+      title="طلب تسوية انصراف منسي"
+      subtitle="حدّد وقت انصرافك الفعلي واكتب السبب (مثلاً العمل على برامج تصميم خارج المتصفح)"
+      max-width="500px"
+    >
+      <div v-if="regModal.record" class="reg-modal-body" dir="rtl">
+        <div class="reg-summary-box">
+          <span>📅 التاريخ: <strong>{{ toLocalDateString(regModal.record.work_date) }}</strong></span>
+          <span>• الحضور: <strong>{{ formatClockTime(regModal.record.check_in_at) }}</strong></span>
+          <span>• نهاية الشيفت: <strong>{{ shortTime(regModal.record.expected_end_time || statusData?.expected_end_time) }}</strong></span>
+        </div>
+
+        <p v-if="(statusData?.forgot_checkout_allowance_remaining ?? 0) > 0" class="reg-allowance-hint">
+          💡 لديك <strong>{{ statusData.forgot_checkout_allowance_remaining }}</strong> فرصة متبقية هذا الشهر للاعتماد التلقائي الفوري إذا كان الوقت ضمن نهاية الشيفت أو آخر أثر موثّق.
+        </p>
+
+        <div class="reg-field">
+          <label for="reg-checkout-input">وقت الانصراف الفعلي *</label>
+          <input
+            id="reg-checkout-input"
+            v-model="regModal.requested_check_out_at"
+            type="datetime-local"
+            class="att-input"
+            :class="{ 'input-error': regModal.errors.requested_check_out_at }"
+            @input="regModal.errors.requested_check_out_at = ''"
+          />
+          <span v-if="regModal.errors.requested_check_out_at" class="field-error">
+            {{ regModal.errors.requested_check_out_at }}
+          </span>
+        </div>
+
+        <div class="reg-field">
+          <label for="reg-reason-input">السبب والتوضيح *</label>
+          <textarea
+            id="reg-reason-input"
+            v-model="regModal.regularization_reason"
+            rows="3"
+            maxlength="500"
+            class="att-input"
+            :class="{ 'input-error': regModal.errors.regularization_reason }"
+            placeholder="مثال: أنهيت التصميم على فوتوشوب الساعة 5:10 م وأغلقت الجهاز دون تسجيل انصراف..."
+            @input="regModal.errors.regularization_reason = ''"
+          ></textarea>
+          <span v-if="regModal.errors.regularization_reason" class="field-error">
+            {{ regModal.errors.regularization_reason }}
+          </span>
+        </div>
+      </div>
+
+      <template #footer>
+        <button type="button" class="btn-secondary" :disabled="regModal.submitting" @click="regModal.open = false">
+          إلغاء
+        </button>
+        <button type="button" class="btn-primary-glow" :disabled="regModal.submitting" @click="submitRegularizationModal">
+          {{ regModal.submitting ? 'جارٍ الإرسال...' : 'إرسال طلب التسوية' }}
+        </button>
+      </template>
+    </BaseModal>
   </div>
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import BaseModal from '@/components/ui/BaseModal.vue'
 import alertService from '@/services/alertService'
 import { useAuthStore } from '@/stores/authStore'
 import { can, canAny } from '@/utils/permissions'
@@ -414,12 +554,16 @@ import {
   formatClockTime,
   formatMinutesAr,
   getDeviceFingerprintPayload,
+  getStoredWebAuthnCredentialId,
   getWebAuthnAvailability,
   registerDevicePasskey,
+  toLocalDateString,
+  verifyDevicePasskey,
 } from '../utils/deviceAndGeo'
 import {
   extractApiErrors,
   validateBreakNotes,
+  validateRegularizationForm,
 } from '../validation/attendanceValidator'
 
 const emit = defineEmits(['status-changed'])
@@ -430,6 +574,8 @@ const {
   pendingCheck,
   pendingCheckSecondsLeft,
   isOnBreak,
+  needsCheckoutReminder,
+  pendingIncompleteRecords,
   nowTickMs,
   isInlineAlertMounted,
   syncMonitorFromStatus,
@@ -553,6 +699,7 @@ const handleCheckIn = async () => {
         payload.gps_accuracy_meters = geo.gps_accuracy_meters
       } else if (mode === 'gps_only' || mode === 'both') {
         actionError.value = geo.messageAr
+        alertService.error(geo.messageAr)
         return
       }
     }
@@ -570,7 +717,7 @@ const handleCheckIn = async () => {
     alertService.success(res.data?.message || 'تم تسجيل الحضور بنجاح.')
     await Promise.all([fetchMyStatus(), fetchMyRecords(), fetchMyDevices()])
   } catch (err) {
-    const msg = extractValidationError(err, err.message || 'تعذر تسجيل الحضور.')
+    const msg = extractValidationError(err, 'تعذر إتمام تسجيل الحضور، يرجى التأكد من بيانات التحقق والمحاولة مرة أخرى.')
     actionError.value = msg
     alertService.error(msg)
     await fetchMyDevices()
@@ -691,7 +838,7 @@ const handleBindWebAuthn = async (device) => {
     alertService.success('تم ربط البصمة / مفتاح الأمان بالجهاز بنجاح.')
     await fetchMyDevices()
   } catch (err) {
-    const msg = extractValidationError(err, err.message || 'تعذر ربط مفتاح الأمان.')
+    const msg = extractValidationError(err, 'تعذر ربط مفتاح الأمان، يرجى المحاولة مرة أخرى.')
     webauthnBindError.value = msg
     alertService.error(msg)
   } finally {
@@ -751,6 +898,95 @@ const scoreClass = (score) => {
   if (s >= 85) return 'text-green'
   if (s >= 60) return 'text-amber'
   return 'text-red'
+}
+
+const regularizationStatusLabel = (status) => ({
+  pending: 'طلب تسوية قيد المراجعة',
+  approved: 'تمت تسوية الانصراف',
+  rejected: 'تم رفض طلب التسوية',
+  auto_excused: 'معتمد تلقائياً بالرصيد',
+}[status] || status)
+
+const regularizationStatusClass = (status) => ({
+  pending: 'pill-amber',
+  approved: 'pill-green',
+  rejected: 'pill-red',
+  auto_excused: 'pill-cyan',
+}[status] || 'pill-slate')
+
+const canRequestRegularizationForRow = (rec) => {
+  if (!can('attendance.clock') || !rec?.check_in_at || rec?.check_out_at) return false
+  if (['approved', 'auto_excused'].includes(rec.regularization_status)) return false
+  const workDate = toLocalDateString(rec.work_date)
+  const todayStr = statusData.value?.work_date || toLocalDateString(new Date())
+  return rec.status === 'incomplete' || (workDate && workDate < todayStr)
+}
+
+const regModal = reactive({
+  open: false,
+  submitting: false,
+  record: null,
+  requested_check_out_at: '',
+  regularization_reason: '',
+  errors: {},
+})
+
+const buildDefaultShiftEndInput = (rec) => {
+  if (rec?.requested_check_out_at) {
+    const dt = new Date(rec.requested_check_out_at)
+    if (!Number.isNaN(dt.getTime())) {
+      const pad = (n) => String(n).padStart(2, '0')
+      return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}`
+    }
+  }
+  const workDate = toLocalDateString(rec?.work_date)
+  const startRaw = String(rec?.expected_start_time || statusData.value?.expected_start_time || '09:00:00').slice(0, 5)
+  const endRaw = String(rec?.expected_end_time || statusData.value?.expected_end_time || '17:00:00').slice(0, 5)
+  if (!workDate) return ''
+  let datePart = workDate
+  if (endRaw <= startRaw) {
+    const next = new Date(`${workDate}T12:00:00`)
+    next.setDate(next.getDate() + 1)
+    datePart = next.toISOString().slice(0, 10)
+  }
+  return `${datePart}T${endRaw}`
+}
+
+const openRegularizationModal = (rec) => {
+  regModal.record = rec
+  regModal.requested_check_out_at = buildDefaultShiftEndInput(rec)
+  regModal.regularization_reason = rec?.regularization_reason || ''
+  regModal.errors = {}
+  regModal.open = true
+}
+
+const submitRegularizationModal = async () => {
+  if (!regModal.record || regModal.submitting) return
+
+  const check = validateRegularizationForm(regModal, regModal.record)
+  if (!check.valid) {
+    regModal.errors = check.errors
+    alertService.error(Object.values(check.errors)[0])
+    return
+  }
+
+  regModal.submitting = true
+  regModal.errors = {}
+  try {
+    const res = await attendanceApi.submitRegularization(regModal.record.id, {
+      requested_check_out_at: regModal.requested_check_out_at,
+      regularization_reason: regModal.regularization_reason.trim(),
+    })
+    alertService.success(res.data?.message || 'تم إرسال طلب تسوية الانصراف.')
+    regModal.open = false
+    await Promise.all([fetchMyStatus(), fetchMyRecords()])
+  } catch (err) {
+    const parsed = extractApiErrors(err, 'تعذر إرسال طلب التسوية.')
+    regModal.errors = parsed.fieldErrors || {}
+    alertService.error(parsed.message)
+  } finally {
+    regModal.submitting = false
+  }
 }
 
 onMounted(async () => {
@@ -1370,5 +1606,169 @@ onUnmounted(() => {
 
 .notif-enable-pill:hover {
   background: rgba(245, 158, 11, 0.24) !important;
+}
+
+.checkout-reminder-banner,
+.incomplete-self-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 15px 18px;
+  border-radius: 14px;
+}
+
+.checkout-reminder-banner {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.16), rgba(217, 119, 6, 0.08));
+  border: 1px solid rgba(245, 158, 11, 0.45);
+}
+
+.reminder-copy strong {
+  color: #fde68a;
+  font-size: 0.95rem;
+}
+
+.reminder-copy p {
+  margin: 4px 0 0;
+  color: #cbd5e1;
+  font-size: 0.83rem;
+}
+
+.incomplete-self-banner {
+  background: linear-gradient(135deg, rgba(239, 68, 68, 0.12), rgba(245, 158, 11, 0.08));
+  border: 1px solid rgba(248, 113, 113, 0.35);
+}
+
+.inc-self-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.inc-self-head strong {
+  color: #fecaca;
+  font-size: 0.95rem;
+}
+
+.inc-self-head p {
+  margin: 4px 0 0;
+  color: #cbd5e1;
+  font-size: 0.82rem;
+}
+
+.allowance-chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #7dd3fc;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.inc-self-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.inc-self-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+.inc-self-info {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 0.84rem;
+  color: #cbd5e1;
+}
+
+.btn-primary-sm {
+  border: none;
+  border-radius: 9px;
+  padding: 7px 14px;
+  background: linear-gradient(135deg, #38bdf8, #6366f1);
+  color: #ffffff;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.status-cell-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.reg-mini-note {
+  font-size: 0.72rem;
+  color: #94a3b8;
+}
+
+.btn-link-reg {
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: #38bdf8;
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.reg-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.reg-summary-box {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.6);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  font-size: 0.82rem;
+  color: #cbd5e1;
+}
+
+.reg-allowance-hint {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(16, 185, 129, 0.1);
+  border: 1px solid rgba(16, 185, 129, 0.28);
+  color: #a7f3d0;
+  font-size: 0.8rem;
+}
+
+.reg-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.reg-field label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #cbd5e1;
 }
 </style>

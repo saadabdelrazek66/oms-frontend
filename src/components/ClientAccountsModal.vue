@@ -216,6 +216,16 @@
                     ✎
                   </button>
                   <button
+                    v-if="can('archive.manage') && can('vault.manage')"
+                    type="button"
+                    class="cam-icon-btn archive"
+                    title="نقل الحساب إلى الأرشيف (بدون كشف كلمة المرور)"
+                    aria-label="أرشفة"
+                    @click="$emit('archive', cred, client)"
+                  >
+                    🗄️
+                  </button>
+                  <button
                     type="button"
                     class="cam-icon-btn delete"
                     title="حذف الحساب"
@@ -328,6 +338,7 @@ import PlatformLogo from '@/components/PlatformLogo.vue'
 import alertService from '@/services/alertService'
 import { extractContactList } from '@/utils/contactFormat'
 import { downloadVaultExcel, extractBlobApiError } from '@/utils/vaultExport'
+import { usePermissions } from '@/composables/usePermissions'
 
 const props = defineProps({
   client: {
@@ -340,7 +351,8 @@ const props = defineProps({
   },
 })
 
-const emit = defineEmits(['close', 'add', 'edit', 'delete', 'copy', 'exported'])
+const emit = defineEmits(['close', 'add', 'edit', 'archive', 'delete', 'copy', 'exported'])
+const { can } = usePermissions()
 
 const dialogRef = ref(null)
 const accountSearch = ref('')
@@ -895,6 +907,10 @@ watch(
 
 .cam-icon-btn.edit {
   color: #8fc9ff;
+}
+
+.cam-icon-btn.archive {
+  color: #fbbf24;
 }
 
 .cam-icon-btn.delete {

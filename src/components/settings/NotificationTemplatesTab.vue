@@ -311,9 +311,48 @@
                 <span class="injector-count">({{ availablePlaceholdersList.length }} متغير متاح)</span>
               </div>
 
-              <div class="placeholders-tags-cloud">
+              <!-- قسم بارز لمتغيرات الوقت والديدلاين العادل -->
+              <div v-if="timePlaceholdersList.length > 0" class="time-placeholders-strip">
+                <div class="time-strip-header">
+                  <div class="time-strip-title">
+                    <span>⏰</span>
+                    <strong>متغيرات الوقت والديدلاين العادل:</strong>
+                  </div>
+                  <button
+                    v-if="canInsertTimeBlock"
+                    type="button"
+                    class="btn-insert-time-block"
+                    @click="insertTimeBlock"
+                    title="إدراج سطر الموعد النهائي والموقف الزمني دفعة واحدة داخل النص"
+                  >
+                    <span>+ إدراج بلوك الوقت كامل</span>
+                  </button>
+                </div>
+                <div class="placeholders-tags-cloud">
+                  <button
+                    v-for="ph in timePlaceholdersList"
+                    :key="'time-' + ph.cleanKey"
+                    type="button"
+                    class="placeholder-tag-btn time-tag-btn"
+                    :class="{
+                      required: ph.isRequired,
+                      used: isPlaceholderUsed(ph.cleanKey),
+                    }"
+                    :title="`مثال: ${ph.example || ph.label} - انقر لإدراج المتغير داخل النص`"
+                    @click="injectPlaceholder(ph.cleanKey)"
+                  >
+                    <span class="tag-label">{{ ph.label }}</span>
+                    <code class="tag-code">{<span>{{ ph.cleanKey }}</span>}</code>
+                    <span v-if="ph.isRequired" class="required-star" title="متغير إلزامي">*</span>
+                    <span v-if="isPlaceholderUsed(ph.cleanKey)" class="used-check">✓</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- بقية متغيرات القالب -->
+              <div v-if="generalPlaceholdersList.length > 0" class="placeholders-tags-cloud">
                 <button
-                  v-for="ph in availablePlaceholdersList"
+                  v-for="ph in generalPlaceholdersList"
                   :key="ph.cleanKey"
                   type="button"
                   class="placeholder-tag-btn"
@@ -411,6 +450,36 @@
                 <span class="preview-badge">شاشة المستلم</span>
               </div>
 
+              <!-- شريط اختيار وضع المعاينة الزمني -->
+              <div v-if="hasTimeAwarePreview" class="preview-scenarios-bar">
+                <div class="scenario-pills-group" role="tablist" aria-label="أوضاع معاينة الموعد">
+                  <button
+                    v-for="sc in previewScenarios"
+                    :key="sc.key"
+                    type="button"
+                    class="scenario-pill-btn"
+                    :class="[`scenario-${sc.key}`, { active: previewScenario === sc.key }]"
+                    @click="setPreviewScenario(sc.key)"
+                  >
+                    <span>{{ sc.icon }}</span>
+                    <span>{{ sc.label }}</span>
+                  </button>
+                </div>
+
+                <label
+                  v-if="hasShiftNotePlaceholder"
+                  class="shift-sim-toggle"
+                  title="تفعيل محاكاة ترحيل المهمة بالتشفيت العادل"
+                >
+                  <input
+                    v-model="simulateShift"
+                    type="checkbox"
+                    @change="requestServerPreview"
+                  />
+                  <span>🔄 محاكاة التشفيت</span>
+                </label>
+              </div>
+
               <!-- محاكي واجهة تطبيق واتساب الواقعية -->
               <div class="whatsapp-mock-phone">
                 <!-- شريط رأس محادثة واتساب -->
@@ -493,6 +562,24 @@ import { ref, computed, watch, onMounted, nextTick } from 'vue';
 import api from '../../axios';
 import { toast, confirm } from '../../services/alertService';
 import { useNotificationTemplates } from '@/composables/useNotificationTemplates';
+import { buildNotificationTimeVariables } from '@/utils/timeHelper';
+
+const TIME_PLACEHOLDER_KEYS = [
+  'deadline',
+  'due_date',
+  'time_remaining',
+  'deadline_status',
+  'shift_note',
+  'sent_at',
+  'delay_duration',
+  'oldest_overdue',
+];
+
+const previewScenarios = [
+  { key: 'on_time', label: 'في الموعد', icon: '🟢' },
+  { key: 'urgent', label: 'عاجل', icon: '🔥' },
+  { key: 'overdue', label: 'متأخر', icon: '🔴' },
+];
 
 const { setTemplate: setNotificationTemplate, fetchTemplates: refreshNotificationTemplates } = useNotificationTemplates();
 
@@ -510,6 +597,8 @@ const searchQuery = ref('');
 
 const selectedTemplate = ref(null);
 const bodyTextareaRef = ref(null);
+const previewScenario = ref('on_time');
+const simulateShift = ref(false);
 
 // نموذج التعديل النشط
 const editForm = ref({
@@ -722,6 +811,105 @@ const isPlaceholderUsed = (key) => {
   return editForm.value.template_body.includes(`{${key}}`);
 };
 
+const timePlaceholdersList = computed(() =>
+  availablePlaceholdersList.value.filter((ph) => TIME_PLACEHOLDER_KEYS.includes(ph.cleanKey))
+);
+
+const generalPlaceholdersList = computed(() =>
+  availablePlaceholdersList.value.filter((ph) => !TIME_PLACEHOLDER_KEYS.includes(ph.cleanKey))
+);
+
+const hasTimeAwarePreview = computed(() => timePlaceholdersList.value.length > 0);
+const hasShiftNotePlaceholder = computed(() =>
+  availablePlaceholdersList.value.some((ph) => ph.cleanKey === 'shift_note')
+);
+
+const canInsertTimeBlock = computed(() => {
+  const keys = availablePlaceholdersList.value.map((p) => p.cleanKey);
+  return (keys.includes('deadline') || keys.includes('due_date')) && keys.includes('time_remaining');
+});
+
+const insertTimeBlock = () => {
+  const keys = availablePlaceholdersList.value.map((p) => p.cleanKey);
+  const lines = [];
+
+  if (keys.includes('deadline')) {
+    lines.push('⏰ *آخرك في التسليم:* {deadline}');
+  } else if (keys.includes('due_date')) {
+    lines.push('⏰ *موعد الاستحقاق:* {due_date}');
+  }
+
+  if (keys.includes('time_remaining')) {
+    lines.push(
+      keys.includes('deadline_status')
+        ? '⌛ *الموقف الزمني:* {time_remaining} ({deadline_status})'
+        : '⌛ *الموقف الزمني:* {time_remaining}'
+    );
+  }
+
+  if (keys.includes('shift_note')) {
+    lines.push('{shift_note}');
+  }
+
+  if (lines.length > 0) {
+    insertText(`\n${lines.join('\n')}`);
+  }
+};
+
+const setPreviewScenario = (scenarioKey) => {
+  if (previewScenario.value === scenarioKey) return;
+  previewScenario.value = scenarioKey;
+  requestServerPreview();
+};
+
+const buildScenarioCustomData = () => {
+  const keys = availablePlaceholdersList.value.map((p) => p.cleanKey);
+  if (!keys.some((k) => TIME_PLACEHOLDER_KEYS.includes(k))) {
+    return {};
+  }
+
+  const now = new Date();
+  let targetMs = now.getTime() + (28 * 60 * 60 * 1000); // في الموعد (+28 ساعة)
+  if (previewScenario.value === 'urgent') {
+    targetMs = now.getTime() + (45 * 60 * 1000); // عاجل (+45 دقيقة)
+  } else if (previewScenario.value === 'overdue') {
+    targetMs = now.getTime() - ((3 * 60 + 15) * 60 * 1000); // متأخر (-3 ساعات و 15 دقيقة)
+  }
+
+  const targetDate = new Date(targetMs);
+  const timeVars = buildNotificationTimeVariables(targetDate, {
+    isDisplaced: hasShiftNotePlaceholder.value && simulateShift.value,
+    displacedReason: 'تم ترحيل الساعات لمهمة طارئة',
+    now,
+  });
+
+  const scenarioMap = {
+    ...timeVars,
+    due_date: timeVars.deadline,
+    delay_duration:
+      previewScenario.value === 'overdue'
+        ? timeVars.time_remaining
+        : previewScenario.value === 'urgent'
+          ? 'اقترب الموعد جداً 🔥'
+          : 'لا يوجد تأخير حالياً 🟢',
+    oldest_overdue:
+      previewScenario.value === 'overdue'
+        ? '3 ساعات و 15 دقيقة 🔴'
+        : previewScenario.value === 'urgent'
+          ? 'متبقي 45 دقيقة فقط 🔥'
+          : 'ضمن الموعد 🟢',
+  };
+
+  const customData = {};
+  keys.forEach((key) => {
+    if (Object.prototype.hasOwnProperty.call(scenarioMap, key)) {
+      customData[key] = scenarioMap[key];
+    }
+  });
+
+  return customData;
+};
+
 // ==========================================
 // حاقن المتغيرات الذكي (Tag Injection)
 // ==========================================
@@ -893,10 +1081,12 @@ const requestServerPreview = async () => {
   if (!selectedTemplate.value) return;
 
   try {
+    const customData = buildScenarioCustomData();
     const res = await api.post('/settings/notification-templates/preview', {
       key: selectedTemplate.value.key,
       template_body: editForm.value.template_body,
       title_template: editForm.value.title_template,
+      custom_data: customData,
     });
 
     previewResult.value = {
@@ -928,7 +1118,7 @@ const formattedPreviewHtml = computed(() => {
 
   // استبدال المتغيرات غير المستبدلة بالقيم التوضيحية
   availablePlaceholdersList.value.forEach((p) => {
-    const sampleVal = previewResult.value.sample_data[p.cleanKey] || p.example || `[${p.label}]`;
+    const sampleVal = previewResult.value.sample_data[p.cleanKey] ?? p.example ?? `[${p.label}]`;
     const regex = new RegExp(`\\{${p.cleanKey}\\}`, 'g');
     text = text.replace(regex, `<span class="preview-var-highlight">${sampleVal}</span>`);
   });
@@ -2031,6 +2221,59 @@ const getGroupIcon = (groupKey) => {
   border-color: rgba(16, 185, 129, 0.4);
 }
 
+.time-placeholders-strip {
+  background: rgba(14, 165, 233, 0.08);
+  border: 1px dashed rgba(56, 189, 248, 0.35);
+  border-radius: 0.75rem;
+  padding: 0.625rem 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.time-strip-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.time-strip-title {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.78rem;
+  color: #7dd3fc;
+}
+
+.btn-insert-time-block {
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  color: #38bdf8;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.25rem 0.6rem;
+  border-radius: 0.45rem;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.btn-insert-time-block:hover {
+  background: rgba(56, 189, 248, 0.28);
+  color: #ffffff;
+}
+
+.placeholder-tag-btn.time-tag-btn {
+  border-color: rgba(56, 189, 248, 0.3);
+  background: rgba(15, 23, 42, 0.9);
+}
+
+.placeholder-tag-btn.time-tag-btn:hover {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.18);
+}
+
 .tag-label {
   font-size: 0.75rem;
   color: #e2e8f0;
@@ -2211,6 +2454,82 @@ const getGroupIcon = (groupKey) => {
   font-weight: 700;
   padding: 0.2rem 0.5rem;
   border-radius: 0.375rem;
+}
+
+.preview-scenarios-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 0.75rem;
+  padding: 0.45rem 0.6rem;
+}
+
+.scenario-pills-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.scenario-pill-btn {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #cbd5e1;
+  border-radius: 0.5rem;
+  padding: 0.25rem 0.55rem;
+  font-size: 0.73rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.scenario-pill-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.scenario-pill-btn.scenario-on_time.active {
+  background: rgba(16, 185, 129, 0.2);
+  border-color: rgba(16, 185, 129, 0.55);
+  color: #34d399;
+}
+
+.scenario-pill-btn.scenario-urgent.active {
+  background: rgba(245, 158, 11, 0.2);
+  border-color: rgba(245, 158, 11, 0.55);
+  color: #fbbf24;
+}
+
+.scenario-pill-btn.scenario-overdue.active {
+  background: rgba(239, 68, 68, 0.2);
+  border-color: rgba(239, 68, 68, 0.55);
+  color: #f87171;
+}
+
+.shift-sim-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.73rem;
+  font-weight: 600;
+  color: #7dd3fc;
+  cursor: pointer;
+  user-select: none;
+  padding: 0.2rem 0.45rem;
+  border-radius: 0.45rem;
+  background: rgba(56, 189, 248, 0.1);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+}
+
+.shift-sim-toggle input {
+  accent-color: #38bdf8;
+  cursor: pointer;
 }
 
 /* محاكي هاتف واتساب */

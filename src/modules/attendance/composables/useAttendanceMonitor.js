@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue'
+import api from '@/axios'
 import { attendanceApi } from '../api/attendanceApi'
-import { getStoredWebAuthnCredentialId, verifyDevicePasskey } from '../utils/deviceAndGeo'
+import { getStoredWebAuthnCredentialId, toLocalDateString, verifyDevicePasskey } from '../utils/deviceAndGeo'
 import { extractApiErrors, validatePresenceChallenge } from '../validation/attendanceValidator'
 import { useBrowserNotifications } from '@/modules/subscriptions/composables/useBrowserNotifications'
 
@@ -14,9 +15,9 @@ const soundEnabled = ref(true)
 let heartbeatTimer = null
 let countdownTimer = null
 let reminderTimer = null
-let lastInteractionMs = Date.now()
 let lastStatusFetchMs = 0
 let lastAlertedCheckId = null
+let lastRemindedShiftId = null
 let activeTrackingAttached = false
 let audioCtx = null
 let originalDocTitle = null
@@ -147,19 +148,46 @@ const triggerAlertEffectsForCheck = (check) => {
   }
 }
 
-const markActivity = () => {
-  lastInteractionMs = Date.now()
+const unlockAudioOnGesture = () => {
   unlockPresenceAudio()
 }
 
 let focusCheckHandler = null
+let pagehideHandler = null
+
+const sendPagehideBeacon = () => {
+  try {
+    const rec = statusData.value?.record
+    if (!rec?.check_in_at || rec?.check_out_at) return
+    const token = typeof localStorage !== 'undefined' ? localStorage.getItem('token') : null
+    if (!token || typeof fetch === 'undefined') return
+
+    const baseUrl = String(api.defaults.baseURL || '').replace(/\/+$/, '')
+    if (!baseUrl) return
+
+    fetch(`${baseUrl}/attendance/heartbeat`, {
+      method: 'POST',
+      keepalive: true,
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        event_type: 'pagehide',
+        is_active: true,
+        idle_seconds: 0,
+      }),
+    }).catch(() => {})
+  } catch {
+    // Non-blocking on tab unload
+  }
+}
 
 const attachActivityListeners = () => {
   if (activeTrackingAttached || typeof window === 'undefined') return
-  window.addEventListener('mousemove', markActivity, { passive: true })
-  window.addEventListener('keydown', markActivity, { passive: true })
-  window.addEventListener('click', markActivity, { passive: true })
-  window.addEventListener('scroll', markActivity, { passive: true })
+  window.addEventListener('keydown', unlockAudioOnGesture, { passive: true })
+  window.addEventListener('click', unlockAudioOnGesture, { passive: true })
 
   focusCheckHandler = () => {
     if (typeof document !== 'undefined' && document.hidden) return
@@ -170,21 +198,28 @@ const attachActivityListeners = () => {
     document.addEventListener('visibilitychange', focusCheckHandler)
   }
 
+  pagehideHandler = () => {
+    sendPagehideBeacon()
+  }
+  window.addEventListener('pagehide', pagehideHandler)
+
   activeTrackingAttached = true
 }
 
 const detachActivityListeners = () => {
   if (!activeTrackingAttached || typeof window === 'undefined') return
-  window.removeEventListener('mousemove', markActivity)
-  window.removeEventListener('keydown', markActivity)
-  window.removeEventListener('click', markActivity)
-  window.removeEventListener('scroll', markActivity)
+  window.removeEventListener('keydown', unlockAudioOnGesture)
+  window.removeEventListener('click', unlockAudioOnGesture)
   if (focusCheckHandler) {
     window.removeEventListener('focus', focusCheckHandler)
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', focusCheckHandler)
     }
     focusCheckHandler = null
+  }
+  if (pagehideHandler) {
+    window.removeEventListener('pagehide', pagehideHandler)
+    pagehideHandler = null
   }
   activeTrackingAttached = false
 }
@@ -218,14 +253,11 @@ const sendHeartbeat = async () => {
   const rec = statusData.value?.record
   if (!rec?.check_in_at || rec?.check_out_at) return
 
-  const idleSeconds = Math.max(0, Math.floor((Date.now() - lastInteractionMs) / 1000))
-  const idleThresholdSec = Number(statusData.value?.policy?.idle_threshold_minutes || 10) * 60
-  const isActive = !document.hidden && idleSeconds < idleThresholdSec
-
+  // Connected session heartbeat: never mark employees idle when working outside OMS
   try {
     const res = await attendanceApi.heartbeat({
-      is_active: isActive,
-      idle_seconds: idleSeconds,
+      is_active: true,
+      idle_seconds: 0,
     })
     const payload = res.data?.data
     if (payload?.record && statusData.value) {
@@ -239,6 +271,48 @@ const sendHeartbeat = async () => {
   } catch {
     // Non-blocking background heartbeat
   }
+}
+
+const computeShiftEndMs = (context) => {
+  const rec = context?.record
+  if (!rec?.work_date) return null
+  const workDate = toLocalDateString(rec.work_date) || String(context?.work_date || '').slice(0, 10)
+  if (!workDate) return null
+  const startRaw = String(rec.expected_start_time || context?.expected_start_time || '09:00:00').slice(0, 8)
+  const endRaw = String(rec.expected_end_time || context?.expected_end_time || '17:00:00').slice(0, 8)
+  const startMs = new Date(`${workDate}T${startRaw}`).getTime()
+  let endMs = new Date(`${workDate}T${endRaw}`).getTime()
+  if (Number.isNaN(endMs)) return null
+  if (!Number.isNaN(startMs) && endMs <= startMs) {
+    endMs += 24 * 60 * 60 * 1000
+  }
+  return endMs
+}
+
+const evaluateCheckoutReminder = () => {
+  const ctx = statusData.value
+  const rec = ctx?.record
+  if (!rec?.id || !rec?.check_in_at || rec?.check_out_at) return false
+  if (ctx?.policy?.checkout_reminder_enabled === false) return false
+
+  const endMs = computeShiftEndMs(ctx)
+  if (!endMs) return false
+  const delayMin = Math.max(5, Number(ctx?.policy?.checkout_reminder_delay_minutes ?? 20))
+  const triggerAtMs = endMs + delayMin * 60 * 1000
+  if (nowTickMs.value < triggerAtMs) return false
+
+  if (lastRemindedShiftId !== rec.id) {
+    lastRemindedShiftId = rec.id
+    const { isGranted, showBrowserNotification } = useBrowserNotifications()
+    if (isGranted.value) {
+      showBrowserNotification({
+        title: '⏰ تذكير بتسجيل الانصراف',
+        body: 'انتهى وقت الشيفت الرسمي وما زالت جلسة حضورك مفتوحة. تذكر تسجيل الانصراف عند المغادرة.',
+        tag: `attendance-checkout-reminder-${rec.id}`,
+      })
+    }
+  }
+  return true
 }
 
 const syncMonitorFromStatus = (context) => {
@@ -268,6 +342,7 @@ const syncMonitorFromStatus = (context) => {
         const left = Math.max(0, Math.floor((new Date(pendingCheck.value.expires_at).getTime() - nowTickMs.value) / 1000))
         updateDocumentTitleForCheck(left)
       }
+      evaluateCheckoutReminder()
     }, 1000)
   }
 }
@@ -310,6 +385,19 @@ export function useAttendanceMonitor() {
 
   const isOnBreak = computed(() => Boolean(statusData.value?.active_break && !statusData.value?.active_break?.ended_at))
 
+  const needsCheckoutReminder = computed(() => {
+    const ctx = statusData.value
+    const rec = ctx?.record
+    if (!rec?.check_in_at || rec?.check_out_at) return false
+    if (ctx?.policy?.checkout_reminder_enabled === false) return false
+    const endMs = computeShiftEndMs(ctx)
+    if (!endMs) return false
+    const delayMin = Math.max(5, Number(ctx?.policy?.checkout_reminder_delay_minutes ?? 20))
+    return nowTickMs.value >= endMs + delayMin * 60 * 1000
+  })
+
+  const pendingIncompleteRecords = computed(() => statusData.value?.pending_incomplete_records || [])
+
   const respondToActiveCheck = async (challengeCode) => {
     if (!pendingCheck.value) {
       return { ok: false, message: 'لا يوجد تحقق تواجد نشط حالياً.' }
@@ -350,6 +438,8 @@ export function useAttendanceMonitor() {
     pendingCheckSecondsLeft,
     formattedCountdown,
     isOnBreak,
+    needsCheckoutReminder,
+    pendingIncompleteRecords,
     nowTickMs,
     soundEnabled,
     isInlineAlertMounted,

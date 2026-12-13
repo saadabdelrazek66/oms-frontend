@@ -866,6 +866,7 @@ import DrilldownDrawer from '@/components/DrilldownDrawer.vue';
 import { useNotificationTemplates } from '@/composables/useNotificationTemplates';
 import { usePermissions } from '@/composables/usePermissions';
 import { getInitials, getUserFirstName, formatArabicFullDate } from '@/utils/workloadHelper';
+import { buildNotificationTimeVariables } from '@/utils/timeHelper';
 
 const { can } = usePermissions();
 const { fetchTemplates: fetchNotificationTemplates, renderTemplate, getTemplate, formatPhone } = useNotificationTemplates();
@@ -1002,7 +1003,11 @@ const sendWhatsAppWarning = (user) => {
   const tasksCount = user.metrics?.overdue?.tasks ?? 0;
   const execPostsCount = user.metrics?.overdue?.exec_posts ?? 0;
   const revPostsCount = user.metrics?.overdue?.rev_posts ?? 0;
+  const quickTasksCount = user.metrics?.overdue?.quick_tasks ?? 0;
   const totalOverdue = user.metrics?.overdue?.overall ?? 0;
+  const oldestOverdue =
+    user.metrics?.overdue?.oldest_overdue ||
+    (totalOverdue > 0 ? `${totalOverdue} أعمال متجاوزة للديدلاين حالياً` : 'لا يوجد');
 
   const templateData = {
     employee_name: user.name,
@@ -1011,15 +1016,18 @@ const sendWhatsAppWarning = (user) => {
     tasks_count: tasksCount,
     exec_posts_count: execPostsCount,
     rev_posts_count: revPostsCount,
+    quick_tasks_count: quickTasksCount,
+    oldest_overdue: oldestOverdue,
     total_overdue: totalOverdue,
     overdue_count: totalOverdue,
   };
 
-  const fallback = `مرحباً ${user.name}،\n\nيرجى الانتباه، لديك أعمال متأخرة عن موعد التسليم في النظام:\n` +
+  const fallback = `مرحباً ${user.name}،\n\n🚨 يرجى الانتباه، لديك أعمال متأخرة عن موعد التسليم في النظام:\n` +
     (tasksCount > 0 ? `- مهام مشاريع: ${tasksCount} متأخرة\n` : '') +
     (execPostsCount > 0 ? `- منشورات خطط (كتنفيذ): ${execPostsCount} متأخرة\n` : '') +
     (revPostsCount > 0 ? `- منشورات خطط (كمراجعة): ${revPostsCount} متأخرة\n` : '') +
-    `\nيرجى سرعة الإنجاز والمتابعة. بالتوفيق!`;
+    (quickTasksCount > 0 ? `- مهام سريعة: ${quickTasksCount} متأخرة\n` : '') +
+    `\n⏱️ *أطول تأخير حالي:* ${oldestOverdue}\nيرجى سرعة الإنجاز والمتابعة. بالتوفيق!`;
 
   const rendered = renderTemplate(tplKey, templateData, fallback, true);
   if (!rendered) return;
@@ -1235,7 +1243,18 @@ const sendTaskWhatsApp = (task) => {
   }
   const cleanPhone = String(task.assignee_phone).replace(/[^0-9]/g, '');
   const phone = cleanPhone.startsWith('0') ? '2' + cleanPhone : cleanPhone;
-  const msg = `مرحباً ${task.assignee_name}،\nتنبيه بشأن المهمة المتأخرة: *${task.title}*\n📁 المشروع: *${task.project_name}*\n⏰ تاريخ الاستحقاق السابق: ${task.due_date || 'غير محدد'}\nيرجى سرعة المتابعة والإنجاز وتحديث الحالة.`;
+  const timeVars = buildNotificationTimeVariables(task.effective_due_date || task.due_date, {
+    isDisplaced: Boolean(task.is_displaced),
+    displacedReason: task.displaced_reason || '',
+  });
+  const shiftLine = timeVars.shift_note ? `\n${timeVars.shift_note}` : '';
+  const msg =
+    `مرحباً ${task.assignee_name}،\n` +
+    `تنبيه بشأن المهمة المتأخرة: *${task.title}*\n` +
+    `📁 المشروع: *${task.project_name}*\n` +
+    `⏰ الموعد المحدد: ${timeVars.deadline}\n` +
+    `⌛ الموقف الزمني: ${timeVars.time_remaining} (${timeVars.deadline_status})${shiftLine}\n` +
+    `يرجى سرعة المتابعة والإنجاز وتحديث الحالة.`;
   window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, '_blank');
 };
 
@@ -1246,11 +1265,29 @@ const sendPostWhatsApp = (post) => {
   }
   const cleanPhone = String(post.designer_phone).replace(/[^0-9]/g, '');
   const phone = cleanPhone.startsWith('0') ? '2' + cleanPhone : cleanPhone;
+  const timeVars = buildNotificationTimeVariables(post.effective_deadline || post.deadline, {
+    isDisplaced: Boolean(post.is_displaced),
+    displacedReason: post.displaced_reason || '',
+  });
+  const shiftLine = timeVars.shift_note ? `\n${timeVars.shift_note}` : '';
   let msg = '';
   if (post.type === 'rejected_post') {
-    msg = `مرحباً ${post.designer_name}،\nتنبيه بشأن المنشور المرفوض: *${post.title}*\n📝 الخطة: *${post.plan_name}*\n⚠️ سبب الرفض: "${post.rejection_reason}"\nيرجى مراجعة الملاحظات وتعديل المنشور وإعادة رفعه.`;
+    msg =
+      `مرحباً ${post.designer_name}،\n` +
+      `تنبيه بشأن المنشور المرفوض: *${post.title}*\n` +
+      `📝 الخطة: *${post.plan_name}*\n` +
+      `⏰ الديدلاين: ${timeVars.deadline}\n` +
+      `⌛ الموقف الزمني: ${timeVars.time_remaining}${shiftLine}\n` +
+      `⚠️ سبب الرفض: "${post.rejection_reason}"\n` +
+      `يرجى مراجعة الملاحظات وتعديل المنشور وإعادة رفعه قبل فوات الموعد.`;
   } else {
-    msg = `مرحباً ${post.designer_name}،\nتنبيه بشأن المنشور المتأخر: *${post.title}*\n📝 الخطة: *${post.plan_name}*\n⏰ الديدلاين: ${post.deadline || 'غير محدد'}\nيرجى سرعة إنجازه ورفعه للمراجعة.`;
+    msg =
+      `مرحباً ${post.designer_name}،\n` +
+      `تنبيه بشأن المنشور المتأخر: *${post.title}*\n` +
+      `📝 الخطة: *${post.plan_name}*\n` +
+      `⏰ الديدلاين: ${timeVars.deadline}\n` +
+      `⌛ الموقف الزمني: ${timeVars.time_remaining} (${timeVars.deadline_status})${shiftLine}\n` +
+      `يرجى سرعة إنجازه ورفعه للمراجعة.`;
   }
   window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, '_blank');
 };

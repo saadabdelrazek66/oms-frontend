@@ -189,6 +189,16 @@
                   </button>
 
                   <button
+                    v-if="can('archive.manage')"
+                    type="button"
+                    class="act-btn archive"
+                    title="أرشفة المستند"
+                    @click="handleArchive(q)"
+                  >
+                    🗄️
+                  </button>
+
+                  <button
                     v-if="can('quotations.delete')"
                     type="button"
                     class="act-btn delete"
@@ -244,6 +254,9 @@ import alertService from '@/services/alertService'
 import { can, canAny } from '@/utils/permissions'
 import { pricingApi } from '../api/pricingApi'
 import QuotationBuilderModal from './QuotationBuilderModal.vue'
+import { useQuickArchive } from '@/modules/archive/composables/useQuickArchive'
+
+const { archiveItem: quickArchive } = useQuickArchive()
 
 const props = defineProps({
   billingTypes: { type: Array, default: () => [] },
@@ -393,6 +406,19 @@ const handleConvertToInvoice = async (q) => {
   } catch (err) {
     alertService.toast(err.response?.data?.message || 'تعذر التحويل إلى فاتورة', 'error')
   }
+}
+
+const handleArchive = (q) => {
+  quickArchive({
+    moduleKey: 'quotations',
+    id: q.id,
+    title: q.quotation_number ? `${q.quotation_number} (${q.title})` : q.title,
+    defaultReason: 'أرشفة يدوية من مركز عروض الأسعار',
+    confirmMessage: `هل تريد أرشفة المستند رقم [${q.quotation_number}]؟ سيُنقل إلى الأرشيف ويمكنك استعادته لاحقاً دون حذف بياناته.`,
+    onSuccess: () => {
+      fetchQuotations(pagination.current_page)
+    },
+  })
 }
 
 const handleDelete = async (q) => {

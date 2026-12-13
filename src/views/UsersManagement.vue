@@ -222,6 +222,16 @@
                     <span aria-hidden="true">✎</span>
                   </button>
                   <button
+                    v-if="(isManager() || can('archive.manage')) && user.id !== currentUserId"
+                    class="action archive"
+                    type="button"
+                    title="نقل المستخدم إلى الأرشيف وإيقاف دخوله"
+                    aria-label="أرشفة المستخدم"
+                    @click="archiveUser(user)"
+                  >
+                    <span aria-hidden="true">🗄️</span>
+                  </button>
+                  <button
                     v-if="isManager() || can('users.delete')"
                     class="action delete"
                     type="button"
@@ -275,6 +285,8 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import api from '@/axios'
 import { invalidateOptionsCache } from '@/utils/optionsCache'
 import alertService from '@/services/alertService'
+import { useAuthStore } from '@/stores/authStore'
+import { useQuickArchive } from '@/modules/archive/composables/useQuickArchive'
 import { can, isManager } from '@/utils/permissions'
 import { buildWhatsAppUrl } from '@/utils/whatsapp'
 import { useDebounce } from '@/composables/useDebounce'
@@ -292,6 +304,9 @@ import {
 } from '@/modules/users/utils/userSchedules'
 
 const users = ref([])
+const authStore = useAuthStore()
+const currentUserId = computed(() => authStore.user?.id)
+const { archiveItem: quickArchive } = useQuickArchive()
 const departmentsList = ref([])
 const loading = ref(true)
 const showModal = ref(false)
@@ -376,6 +391,20 @@ const handleUserSaved = async (wasEditing) => {
   invalidateOptionsCache('/users/options')
   showToast(wasEditing ? 'تم تحديث بيانات المستخدم بنجاح' : 'تم إنشاء المستخدم بنجاح')
   await fetchUsers(pagination.value.current_page)
+}
+
+const archiveUser = (user) => {
+  quickArchive({
+    moduleKey: 'users',
+    id: user.id,
+    title: user.name,
+    defaultReason: 'أرشفة مستخدم من شاشة إدارة المستخدمين',
+    confirmMessage: `هل تريد أرشفة المستخدم "${user.name}"؟ سيتم إيقاف دخوله وسحب جلساته فوراً، مع الحفاظ الكامل على سجل حضوره ونقاطه ورواتبه التاريخية.`,
+    onSuccess: async () => {
+      invalidateOptionsCache('/users/options')
+      await fetchUsers(pagination.current_page)
+    },
+  })
 }
 
 const deleteUser = async (id) => {

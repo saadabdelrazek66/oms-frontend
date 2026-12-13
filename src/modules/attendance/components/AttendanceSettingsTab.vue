@@ -70,6 +70,48 @@
               {{ fieldErrors.auto_close_incomplete_after_hours }}
             </span>
           </div>
+
+          <div class="field-box">
+            <label for="forgot-allowance">رصيد السماح الشهري لنسيان الانصراف (0 = مراجعة إدارية دائماً)</label>
+            <input
+              id="forgot-allowance"
+              v-model.number="form.monthly_forgot_checkout_allowance"
+              type="number"
+              min="0"
+              max="10"
+              class="att-input"
+              :class="{ 'input-error': fieldErrors.monthly_forgot_checkout_allowance }"
+              @input="clearError('monthly_forgot_checkout_allowance')"
+            />
+            <span v-if="fieldErrors.monthly_forgot_checkout_allowance" class="field-error">
+              {{ fieldErrors.monthly_forgot_checkout_allowance }}
+            </span>
+          </div>
+
+          <div class="field-box">
+            <label for="reminder-delay">مهلة تذكير الموظف بعد انتهاء الشيفت (دقيقة)</label>
+            <input
+              id="reminder-delay"
+              v-model.number="form.checkout_reminder_delay_minutes"
+              type="number"
+              min="5"
+              max="180"
+              :disabled="!form.checkout_reminder_enabled"
+              class="att-input"
+              :class="{ 'input-error': fieldErrors.checkout_reminder_delay_minutes }"
+              @input="clearError('checkout_reminder_delay_minutes')"
+            />
+            <span v-if="fieldErrors.checkout_reminder_delay_minutes" class="field-error">
+              {{ fieldErrors.checkout_reminder_delay_minutes }}
+            </span>
+          </div>
+
+          <div class="field-box" style="justify-content: flex-end;">
+            <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; padding: 8px 0;">
+              <input v-model="form.checkout_reminder_enabled" type="checkbox" />
+              <span>تفعيل التذكير التلقائي بتسجيل الانصراف بعد نهاية الدوام</span>
+            </label>
+          </div>
         </div>
 
         <!-- Allowed Office IPs -->
@@ -245,18 +287,6 @@
           </div>
 
           <div class="field-box">
-            <label>عتبة احتساب الخمول (بالدقائق)</label>
-            <input
-              v-model.number="form.idle_threshold_minutes"
-              type="number"
-              class="att-input"
-              :class="{ 'input-error': fieldErrors.idle_threshold_minutes }"
-              @input="clearError('idle_threshold_minutes')"
-            />
-            <span v-if="fieldErrors.idle_threshold_minutes" class="field-error">{{ fieldErrors.idle_threshold_minutes }}</span>
-          </div>
-
-          <div class="field-box">
             <label>الحد الأقصى لتحديات التواجد باليوم</label>
             <input
               v-model.number="form.remote_presence_checks_count"
@@ -332,11 +362,13 @@ const form = reactive({
   auto_approve_first_device: true,
   require_webauthn_for_remote: false,
   heartbeat_interval_seconds: 300,
-  idle_threshold_minutes: 10,
   remote_presence_checks_enabled: true,
   remote_presence_checks_count: 2,
   presence_check_timeout_minutes: 10,
   auto_close_incomplete_after_hours: 14,
+  monthly_forgot_checkout_allowance: 2,
+  checkout_reminder_enabled: true,
+  checkout_reminder_delay_minutes: 20,
 })
 
 const clearError = (...keys) => {
@@ -366,11 +398,13 @@ const applyPolicy = (p) => {
   form.auto_approve_first_device = Boolean(p.auto_approve_first_device)
   form.require_webauthn_for_remote = Boolean(p.require_webauthn_for_remote)
   form.heartbeat_interval_seconds = Number(p.heartbeat_interval_seconds ?? 300)
-  form.idle_threshold_minutes = Number(p.idle_threshold_minutes ?? 10)
   form.remote_presence_checks_enabled = Boolean(p.remote_presence_checks_enabled)
   form.remote_presence_checks_count = Number(p.remote_presence_checks_count ?? 2)
   form.presence_check_timeout_minutes = Number(p.presence_check_timeout_minutes ?? 10)
   form.auto_close_incomplete_after_hours = Number(p.auto_close_incomplete_after_hours ?? 14)
+  form.monthly_forgot_checkout_allowance = Number(p.monthly_forgot_checkout_allowance ?? 2)
+  form.checkout_reminder_enabled = Boolean(p.checkout_reminder_enabled ?? true)
+  form.checkout_reminder_delay_minutes = Number(p.checkout_reminder_delay_minutes ?? 20)
 }
 
 const fetchPolicy = async () => {

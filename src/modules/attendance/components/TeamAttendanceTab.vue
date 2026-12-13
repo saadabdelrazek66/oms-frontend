@@ -120,7 +120,7 @@
                 <th>النظام</th>
                 <th>الحالة الآن</th>
                 <th>الحضور / الانصراف</th>
-                <th>نشاط / استراحة</th>
+                <th>الاتصال / الاستراحة</th>
                 <th>الـ IP والطريقة</th>
                 <th>الموثوقية</th>
                 <th v-if="can('attendance.manage_reviews')">إجراء فوري</th>
@@ -156,10 +156,9 @@
                 </td>
                 <td>
                   <template v-if="item.record?.check_in_at">
-                    <div>نشاط: {{ formatMinutesAr(item.record.active_minutes) }}</div>
+                    <div>اتصال: {{ formatMinutesAr(item.record.active_minutes) }}</div>
                     <small class="muted-txt">
                       استراحة: {{ formatMinutesAr(item.record.break_minutes) }}
-                      <template v-if="item.record.idle_minutes > 0"> • خمول: {{ item.record.idle_minutes }} د</template>
                     </small>
                   </template>
                   <span v-else class="muted-txt">—</span>
@@ -277,7 +276,7 @@
         <div class="section-header">
           <div>
             <h3>تنبيهات التلاعب والموثوقية ({{ reviewsSummary.unresolved_flags_count }} مفتوحة)</h3>
-            <p>مراجعة حالات تضارب الجهاز، تشابه الـ IP للريموت، القفز الجغرافي، أو الخمول الطويل.</p>
+            <p>مراجعة حالات تضارب الجهاز، تشابه الـ IP للريموت، القفز الجغرافي، وتجاهل تحققات التواجد.</p>
           </div>
           <select v-model="flagResolvedFilter" class="att-input" @change="fetchFraudFlags">
             <option value="false">غير محلولة فقط</option>
@@ -297,7 +296,7 @@
                 </span>
                 <strong>{{ flag.user?.name || 'موظف' }}</strong>
                 <span class="muted-txt" v-if="flag.attendance_record?.work_date">
-                  • يوم {{ String(flag.attendance_record.work_date).slice(0, 10) }}
+                  • يوم {{ toLocalDateString(flag.attendance_record.work_date) }}
                 </span>
                 <span class="muted-txt" v-if="flag.attendance_record">
                   • درجة الموثوقية: <b>{{ flag.attendance_record.verification_score }}%</b>
@@ -354,10 +353,69 @@
             <div class="inc-top">
               <div>
                 <strong>{{ rec.user?.name || 'موظف' }}</strong>
-                <span class="muted-txt"> • تاريخ {{ String(rec.work_date).slice(0, 10) }}</span>
+                <span class="muted-txt"> • تاريخ {{ toLocalDateString(rec.work_date) }}</span>
                 <span class="muted-txt"> • حضور: {{ formatClockTime(rec.check_in_at) }}</span>
               </div>
-              <span class="status-pill pill-red">لم يسجل انصراف</span>
+              <div class="inc-badges">
+                <span
+                  v-if="rec.regularization_status === 'pending'"
+                  class="status-pill pill-amber"
+                >
+                  طلب تسوية من الموظف
+                </span>
+                <span class="status-pill pill-red">لم يسجل انصراف</span>
+              </div>
+            </div>
+
+            <!-- Employee Submitted Regularization Request -->
+            <div v-if="rec.requested_check_out_at || rec.regularization_reason" class="inc-emp-request-box">
+              <div class="req-box-head">
+                <strong>📝 طلب الموظف:</strong>
+                <span v-if="rec.requested_check_out_at">
+                  الانصراف المقترح: <strong>{{ formatClockTime(rec.requested_check_out_at) }}</strong>
+                </span>
+              </div>
+              <p v-if="rec.regularization_reason" class="req-reason-txt">
+                السبب: {{ rec.regularization_reason }}
+              </p>
+            </div>
+
+            <!-- Transparent Multi-Signal Evidence Quick-Pick Chips -->
+            <div v-if="rec.checkout_evidence" class="inc-evidence-bar">
+              <span class="ev-label">أدلة الانصراف (اضغط للتعبئة السريعة):</span>
+              <button
+                v-if="rec.checkout_evidence.requested_check_out_at"
+                type="button"
+                class="ev-chip ev-chip-req"
+                @click="applyEvidenceTime(rec.id, rec.checkout_evidence.requested_check_out_at)"
+              >
+                📝 طلب الموظف: {{ shortEvidenceTime(rec.checkout_evidence.requested_check_out_at) }}
+              </button>
+              <button
+                v-if="rec.checkout_evidence.expected_shift_end_at"
+                type="button"
+                class="ev-chip ev-chip-shift"
+                @click="applyEvidenceTime(rec.id, rec.checkout_evidence.expected_shift_end_at)"
+              >
+                🕒 نهاية الشيفت: {{ shortEvidenceTime(rec.checkout_evidence.expected_shift_end_at) }}
+              </button>
+              <button
+                v-if="rec.checkout_evidence.last_verified_work_at"
+                type="button"
+                class="ev-chip ev-chip-work"
+                @click="applyEvidenceTime(rec.id, rec.checkout_evidence.last_verified_work_at)"
+              >
+                ✅ آخر أثر عمل موثّق: {{ shortEvidenceTime(rec.checkout_evidence.last_verified_work_at) }}
+              </button>
+              <button
+                v-if="rec.checkout_evidence.last_heartbeat_at"
+                type="button"
+                class="ev-chip ev-chip-hb"
+                title="توقيت آخر نبضة من المتصفح في الخلفية أو لحظة إغلاقه"
+                @click="applyEvidenceTime(rec.id, rec.checkout_evidence.last_heartbeat_at)"
+              >
+                📡 آخر اتصال للمتصفح: {{ shortEvidenceTime(rec.checkout_evidence.last_heartbeat_at) }}
+              </button>
             </div>
 
             <div class="inc-form-row">
@@ -523,7 +581,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import alertService from '@/services/alertService'
 import { can } from '@/utils/permissions'
 import { attendanceApi } from '../api/attendanceApi'
-import { formatClockTime, formatMinutesAr } from '../utils/deviceAndGeo'
+import { formatClockTime, formatMinutesAr, toLocalDateString } from '../utils/deviceAndGeo'
 import {
   extractApiErrors,
   validateFraudNote,
@@ -661,9 +719,13 @@ const fetchIncompleteRecords = async () => {
     incompleteRecords.value = rows
     rows.forEach((rec) => {
       if (!resolutionForms[rec.id]) {
-        const workDate = String(rec.work_date).slice(0, 10)
+        const workDate = toLocalDateString(rec.work_date)
+        const smartSuggested =
+          rec.checkout_evidence?.suggested_check_out_at ||
+          rec.checkout_evidence?.expected_shift_end_at ||
+          `${workDate}T17:00`
         resolutionForms[rec.id] = {
-          check_out_at: `${workDate}T17:00`,
+          check_out_at: smartSuggested,
           resolution_type: 'manual_checkout',
           resolution_notes: '',
         }
@@ -778,6 +840,19 @@ const handleResolveFlag = async (flag) => {
   } finally {
     resolvingFlagId.value = null
   }
+}
+
+const applyEvidenceTime = (recId, isoLocal) => {
+  if (!isoLocal || !resolutionForms[recId]) return
+  resolutionForms[recId].check_out_at = String(isoLocal).slice(0, 16)
+  resolutionForms[recId].resolution_type = 'manual_checkout'
+  clearResolutionError(recId, 'check_out_at', 'resolution_type')
+}
+
+const shortEvidenceTime = (isoLocal) => {
+  if (!isoLocal) return '—'
+  const s = String(isoLocal)
+  return s.includes('T') ? s.replace('T', ' ').slice(0, 16) : s.slice(0, 16)
 }
 
 const handleResolveRecord = async (rec) => {
@@ -1193,4 +1268,76 @@ onMounted(() => {
 .text-amber { color: #fbbf24; }
 .text-red { color: #f87171; }
 .text-cyan { color: #38bdf8; }
+
+.inc-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.inc-emp-request-box {
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.3);
+  font-size: 12.5px;
+  color: #fde68a;
+}
+
+.req-box-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.req-reason-txt {
+  margin: 4px 0 0;
+  color: #e2e8f0;
+}
+
+.inc-evidence-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.ev-label {
+  font-size: 11.5px;
+  color: #94a3b8;
+  font-weight: 600;
+}
+
+.ev-chip {
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(30, 41, 59, 0.75);
+  color: #e2e8f0;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.ev-chip:hover {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.16);
+}
+
+.ev-chip-req {
+  border-color: rgba(245, 158, 11, 0.45);
+  color: #fde68a;
+}
+
+.ev-chip-work {
+  border-color: rgba(34, 197, 94, 0.4);
+  color: #86efac;
+}
+
+.ev-chip-shift {
+  border-color: rgba(56, 189, 248, 0.4);
+  color: #7dd3fc;
+}
 </style>

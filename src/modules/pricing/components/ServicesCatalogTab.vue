@@ -245,11 +245,14 @@
         </div>
 
         <!-- تذييل الإجراءات -->
-        <footer v-if="can('pricing.manage')" class="card-footer">
-          <button type="button" class="btn-card edit" @click="openEditService(srv)">
+        <footer v-if="can('pricing.manage') || can('archive.manage')" class="card-footer">
+          <button v-if="can('pricing.manage')" type="button" class="btn-card edit" @click="openEditService(srv)">
             ✏️ تعديل الخدمة والسعر
           </button>
-          <button type="button" class="btn-card delete" @click="confirmDeleteService(srv)">
+          <button v-if="can('archive.manage')" type="button" class="btn-card archive" @click="archiveService(srv)">
+            🗄️ أرشفة
+          </button>
+          <button v-if="can('pricing.manage')" type="button" class="btn-card delete" @click="confirmDeleteService(srv)">
             🗑️ حذف
           </button>
         </footer>
@@ -296,6 +299,9 @@ import alertService from '@/services/alertService'
 import { can } from '@/utils/permissions'
 import { pricingApi } from '../api/pricingApi'
 import ServiceFormModal from './ServiceFormModal.vue'
+import { useQuickArchive } from '@/modules/archive/composables/useQuickArchive'
+
+const { archiveItem: quickArchive } = useQuickArchive()
 
 const props = defineProps({
   categories: { type: Array, default: () => [] },
@@ -423,6 +429,20 @@ const openEditService = (srv) => {
 const onServiceSaved = () => {
   fetchServices(pagination.current_page)
   emit('services-updated')
+}
+
+const archiveService = (srv) => {
+  quickArchive({
+    moduleKey: 'pricing_services',
+    id: srv.id,
+    title: srv.name,
+    defaultReason: 'أرشفة خدمة من كتالوج التسعير',
+    confirmMessage: `هل تريد أرشفة خدمة "${srv.name}"؟ ستختفي من قائمة الخدمات النشطة وبناء عروض الأسعار الجديدة دون التأثير على العروض السابقة.`,
+    onSuccess: () => {
+      fetchServices(pagination.current_page)
+      emit('services-updated')
+    },
+  })
 }
 
 const confirmDeleteService = async (srv) => {

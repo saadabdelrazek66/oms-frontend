@@ -2,7 +2,7 @@
   <div class="page-topline">
     <div class="topline-info">
       <div class="breadcrumbs">
-        <router-link to="/plan-contents">محتويات الخطط</router-link>
+        <router-link :to="backRoute">{{ backLabel }}</router-link>
         <span>/</span>
         <span>{{ plan?.name || 'لوحة المحتوى التفصيلية' }}</span>
       </div>
@@ -105,8 +105,14 @@
 </template>
 
 <script setup>
+import { computed } from 'vue'
 import GoogleDriveIcon from '@/components/ui/GoogleDriveIcon.vue'
 import { formatExternalUrl } from '@/utils/driveValidation'
+import { usePermissions } from '@/composables/usePermissions'
+
+const { can } = usePermissions()
+const backRoute = computed(() => (can('posts.view') ? '/plan-contents' : '/my-tasks'))
+const backLabel = computed(() => (can('posts.view') ? 'محتويات الخطط' : 'تسليمات الخطط'))
 
 defineProps({
   plan: { type: Object, default: null },

@@ -10,8 +10,8 @@
         }}
       </p>
       <div class="denied-actions">
-        <router-link to="/plan-contents" class="return-plans-btn">
-          <span>العودة إلى محتويات الخطط</span>
+        <router-link :to="returnRoute" class="return-plans-btn">
+          <span>{{ returnLabel }}</span>
           <span style="font-size: 16px">↩️</span>
         </router-link>
       </div>
@@ -212,6 +212,13 @@ import PostRow from '@/modules/content-plans/board/components/PostRow.vue'
 import SpreadsheetHeader from '@/modules/content-plans/board/components/SpreadsheetHeader.vue'
 import { useSpreadsheetBoard } from '@/modules/content-plans/board/composables/useSpreadsheetBoard'
 import { computeAndEnrichPost } from '@/modules/content-plans/board/utils/boardHelpers'
+import { usePermissions } from '@/composables/usePermissions'
+
+const { can } = usePermissions()
+const returnRoute = computed(() => (can('posts.view') ? '/plan-contents' : '/my-tasks'))
+const returnLabel = computed(() =>
+  can('posts.view') ? 'العودة إلى محتويات الخطط' : 'العودة إلى تسليمات الخطط',
+)
 
 const route = useRoute()
 const planId = route.params.id

@@ -277,6 +277,44 @@ export function useSpreadsheetBoard(planId, callbacks = {}) {
     }
   }
 
+  const savePostPayload = async (post, payload, touchedFields = []) => {
+    saving.value = true
+    try {
+      const res = await api.put(`/plan-posts/${post.id}`, payload)
+      if (res.data?.whatsapp_payload) callbacks.onWaPayload?.(res.data.whatsapp_payload)
+      if (touchedFields.some((f) => ['delivery_links', 'reference_link', 'final_delivery_link'].includes(f))) {
+        post._extractedRefUrls = undefined
+        post._extractedDelUrls = undefined
+        post._extractedFinalDelUrls = undefined
+      }
+      if (res.data?.data) {
+        if (res.data.data.delivery_links !== undefined) post.delivery_links = res.data.data.delivery_links
+        if (res.data.data.delivered_at !== undefined) post.delivered_at = res.data.data.delivered_at
+        if (res.data.data.final_delivered_at) post.final_delivered_at = res.data.data.final_delivered_at
+        post.is_displaced = Boolean(res.data.data.is_displaced)
+        post.original_deadline = res.data.data.original_deadline || null
+        post.displaced_reason = res.data.data.displaced_reason || null
+      }
+      enrichPost(post)
+
+      if (res.data?.cascade_warning) {
+        showToast(res.data.cascade_warning, 'warning')
+        await fetchPosts()
+      } else if (res.data?.displaced_items?.length) {
+        showToast(`تم ترحيل ${res.data.displaced_items.length} من المهام/المنشورات تلقائياً لليوم التالي لتجاوز سعة العمل 8 ساعات 🔄`, 'info')
+        await fetchPosts()
+      } else if (res.data?.rolled_back_items?.length) {
+        showToast(`تم إرجاع ${res.data.rolled_back_items.length} من المهام/المنشورات لمواعيدها الأصلية بعد زوال حالة الطوارئ ↩️`, 'success')
+        await fetchPosts()
+      }
+      return res
+    } finally {
+      setTimeout(() => {
+        saving.value = false
+      }, 500)
+    }
+  }
+
   const autoSave = async (post, field) => {
     if (field === 'delivery_links') {
       const valResult = validatePostDriveLink(post.delivery_links, post.post_type)
@@ -333,39 +371,20 @@ export function useSpreadsheetBoard(planId, callbacks = {}) {
       }
     }
 
-    saving.value = true
-    try {
-      const res = await api.put(`/plan-posts/${post.id}`, { [field]: post[field] })
-      if (res.data?.whatsapp_payload) callbacks.onWaPayload?.(res.data.whatsapp_payload)
-      if (['delivery_links', 'reference_link', 'final_delivery_link'].includes(field)) {
-        post._extractedRefUrls = undefined
-        post._extractedDelUrls = undefined
-        post._extractedFinalDelUrls = undefined
-      }
-      if (res.data?.data) {
-        if (res.data.data.final_delivered_at) post.final_delivered_at = res.data.data.final_delivered_at
-        post.is_displaced = Boolean(res.data.data.is_displaced)
-        post.original_deadline = res.data.data.original_deadline || null
-        post.displaced_reason = res.data.data.displaced_reason || null
-      }
-      enrichPost(post)
+    const request = savePostPayload(post, { [field]: post[field] }, [field])
 
-      if (res.data?.cascade_warning) {
-        showToast(res.data.cascade_warning, 'warning')
-        await fetchPosts()
-      } else if (res.data?.displaced_items?.length) {
-        showToast(`تم ترحيل ${res.data.displaced_items.length} من المهام/المنشورات تلقائياً لليوم التالي لتجاوز سعة العمل 8 ساعات 🔄`, 'info')
-        await fetchPosts()
-      } else if (res.data?.rolled_back_items?.length) {
-        showToast(`تم إرجاع ${res.data.rolled_back_items.length} من المهام/المنشورات لمواعيدها الأصلية بعد زوال حالة الطوارئ ↩️`, 'success')
-        await fetchPosts()
-      }
+    if (field === 'delivery_links') {
+      post._deliverySavePromise = request
+    }
+
+    try {
+      await request
     } catch (error) {
       showToast(error.response?.data?.message || 'حدث خطأ أثناء الحفظ التلقائي!')
     } finally {
-      setTimeout(() => {
-        saving.value = false
-      }, 500)
+      if (field === 'delivery_links' && post._deliverySavePromise === request) {
+        post._deliverySavePromise = null
+      }
     }
   }
 
@@ -388,7 +407,8 @@ export function useSpreadsheetBoard(planId, callbacks = {}) {
     }
   }
 
-  const markAsDelivered = (post) => {
+  const markAsDelivered = async (post) => {
+    if (post._submittingDelivery) return
     post._deliveryTouched = true
     const valResult = validatePostDriveLink(post.delivery_links, post.post_type)
     if (!valResult.valid) {
@@ -399,12 +419,43 @@ export function useSpreadsheetBoard(planId, callbacks = {}) {
       showToast('⚠️ لا يمكن التسليم بدون إرفاق رابط صحيح (يبدأ بـ http) في خانة التسليم.')
       return
     }
-    const d = new Date()
-    post.delivered_at = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`
-    autoSave(post, 'delivered_at')
+
+    post._submittingDelivery = true
+    try {
+      // Wait for any in-flight @blur delivery_links save before sending atomic delivery payload
+      if (post._deliverySavePromise) {
+        await post._deliverySavePromise.catch(() => {})
+      }
+
+      const d = new Date()
+      const nextDeliveredAt = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`
+
+      const res = await savePostPayload(
+        post,
+        {
+          delivery_links: post.delivery_links,
+          delivered_at: nextDeliveredAt,
+        },
+        ['delivery_links', 'delivered_at'],
+      )
+
+      post._deliveryError = null
+      post._isDeliveryValid = true
+      enrichPost(post)
+
+      if (!res.data?.cascade_warning && !res.data?.displaced_items?.length && !res.data?.rolled_back_items?.length) {
+        showToast('تم تسجيل تسليم المنشور بنجاح ✅', 'success')
+      }
+    } catch (error) {
+      const msg = error.response?.data?.message || 'تعذر تسجيل تسليم المنشور، لم يتم حفظ التسليم.'
+      alertService.error(msg)
+    } finally {
+      post._submittingDelivery = false
+    }
   }
 
   const resubmitPost = async (post) => {
+    if (post._submittingDelivery) return
     post._deliveryTouched = true
     const valResult = validatePostDriveLink(post.delivery_links, post.post_type)
     if (!valResult.valid) {
@@ -423,19 +474,30 @@ export function useSpreadsheetBoard(planId, callbacks = {}) {
       type: 'info',
     })
     if (!confirmed) return
+    post._submittingDelivery = true
     try {
-      const res = await api.post(`/plan-posts/${post.id}/resubmit`)
+      if (post._deliverySavePromise) {
+        await post._deliverySavePromise.catch(() => {})
+      }
+      const res = await api.post(`/plan-posts/${post.id}/resubmit`, {
+        delivery_links: post.delivery_links,
+      })
+      post._extractedDelUrls = undefined
       Object.assign(post, {
+        delivery_links: res.data.data.delivery_links ?? post.delivery_links,
         delivered_at: res.data.data.delivered_at,
         review_status: res.data.data.review_status,
         manager_review_status: res.data.data.manager_review_status,
         reviewers_statuses: res.data.data.reviewers_statuses || {},
         manager_approved_at: res.data.data.manager_approved_at,
       })
+      enrichPost(post)
       if (res.data?.whatsapp_payload) callbacks.onWaPayload?.(res.data.whatsapp_payload)
-      showToast('تمت إعادة الإرسال للمراجعة بنجاح 🔄')
-    } catch {
-      showToast('حدث خطأ أثناء إعادة الإرسال.')
+      showToast('تمت إعادة الإرسال للمراجعة بنجاح 🔄', 'success')
+    } catch (error) {
+      alertService.error(error.response?.data?.message || 'حدث خطأ أثناء إعادة الإرسال.')
+    } finally {
+      post._submittingDelivery = false
     }
   }
 

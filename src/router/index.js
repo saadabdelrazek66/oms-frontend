@@ -120,7 +120,7 @@ const router = createRouter({
           path: '/plan-board/:id',
           name: 'PlanBoard',
           component: () => import('../views/SpreadsheetBoard.vue'),
-          meta: { permission: 'posts.view' },
+          meta: { title: 'لوحة منشورات الخطة' },
         },
         {
           path: '/today-board',

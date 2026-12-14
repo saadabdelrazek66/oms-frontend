@@ -84,7 +84,7 @@
             :is-expanded="expandedCardId === plan.id"
             :open-stage="openPlanStages[plan.id] || 0"
             :can-open-spreadsheet="canOpenSpreadsheet(plan)"
-            :can-submit-for-review="isUserResponsible(plan) || isUserExecutor(plan)"
+            :can-submit-for-review="isUserResponsible(plan)"
             :is-reviewer="isUserReviewer(plan)"
             :is-responsible="isUserResponsible(plan)"
             :can-notify-client="canNotifyClient(plan)"
@@ -329,7 +329,6 @@ const isUserRole = (plan, taskRole) => {
 }
 const isUserResponsible = (plan) => canManagePlans.value || isUserRole(plan, 'responsible')
 const isUserReviewer = (plan) => isManager.value || isUserRole(plan, 'reviewer')
-const isUserExecutor = (plan) => canManagePlans.value || isUserRole(plan, 'executor')
 
 const canOpenSpreadsheet = (plan) => {
   if (isManager.value) return true

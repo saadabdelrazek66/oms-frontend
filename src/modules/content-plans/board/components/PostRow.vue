@@ -809,8 +809,8 @@
           <div class="delivery-status">
             <button
               v-if="(post.review_status === 'مرفوض' || post.manager_review_status === 'مرفوض') && canEditDelivery(post)"
-              :disabled="!isPostDeliveryValid(post)"
-              :class="{ 'disabled-delivery-btn': !isPostDeliveryValid(post) }"
+              :disabled="!isPostDeliveryValid(post) || post._submittingDelivery"
+              :class="{ 'disabled-delivery-btn': !isPostDeliveryValid(post) || post._submittingDelivery }"
               :title="
                 !isPostDeliveryValid(post)
                   ? getDeliveryError(post) || 'لا يمكن إعادة الإرسال بدون رابط ملف درايف صالح'
@@ -825,8 +825,8 @@
               <span class="delivery-time">✅ {{ formatDeliveryDate(post.delivered_at) }}</span>
               <button
                 v-if="canEditDelivery(post)"
-                :disabled="!isPostDeliveryValid(post)"
-                :class="{ 'disabled-delivery-btn': !isPostDeliveryValid(post) }"
+                :disabled="!isPostDeliveryValid(post) || post._submittingDelivery"
+                :class="{ 'disabled-delivery-btn': !isPostDeliveryValid(post) || post._submittingDelivery }"
                 :title="
                   !isPostDeliveryValid(post)
                     ? getDeliveryError(post) || 'لا يمكن تحديث الوقت بدون رابط ملف درايف صالح'
@@ -840,8 +840,8 @@
             </div>
             <button
               v-else-if="canEditDelivery(post)"
-              :disabled="!isPostDeliveryValid(post)"
-              :class="{ 'disabled-delivery-btn': !isPostDeliveryValid(post) }"
+              :disabled="!isPostDeliveryValid(post) || post._submittingDelivery"
+              :class="{ 'disabled-delivery-btn': !isPostDeliveryValid(post) || post._submittingDelivery }"
               :title="
                 !isPostDeliveryValid(post)
                   ? getDeliveryError(post) || 'لا يمكن تسجيل التسليم بدون رابط ملف درايف صالح'

@@ -422,7 +422,7 @@
                     <div class="sla-progress-fill" :class="getDeadlineStatus(post.created_at, post.deadline, 'pending').class + '-bg'" :style="{ width: getDeadlineStatus(post.created_at, post.deadline, 'pending').percentage + '%' }"></div>
                   </div>
                 </div>
-                <router-link :to="`/plan-board/${post.content_plan_id}`" class="action-link">فتح ↗</router-link>
+                <router-link :to="{ path: `/plan-board/${post.content_plan_id}`, query: { postId: post.id } }" class="action-link">فتح ↗</router-link>
               </div>
             </div>
           </div>
@@ -541,11 +541,18 @@ const formatQuickTaskDeadline = (deadlineStr) => {
 };
 
 const formatOverdueDuration = (hours) => {
-  const h = Number(hours || 0);
-  if (h < 24) return `${h} س`;
+  const h = Math.max(0, Math.round(Number(hours || 0)));
+  const formatHoursLabel = (val) => (
+    val === 1 ? 'ساعة' : val === 2 ? 'ساعتين' : val >= 3 && val <= 10 ? `${val} ساعات` : `${val} ساعة`
+  );
+  const formatDaysLabel = (val) => (
+    val === 1 ? 'يوم' : val === 2 ? 'يومين' : val >= 3 && val <= 10 ? `${val} أيام` : `${val} يوماً`
+  );
+
+  if (h < 24) return formatHoursLabel(h);
   const days = Math.floor(h / 24);
   const rem = h % 24;
-  return rem > 0 ? `${days} ي ${rem} س` : `${days} يوم`;
+  return rem > 0 ? `${formatDaysLabel(days)} و ${formatHoursLabel(rem)}` : formatDaysLabel(days);
 };
 
 const isUrgent = (task) => {

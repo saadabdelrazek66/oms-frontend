@@ -231,8 +231,8 @@
                         <div class="mt-2 flex gap-2">
                           <button
                             v-if="post.review_status === 'مرفوض' || post.manager_review_status === 'مرفوض'"
-                            :disabled="!isPostDeliveryValid(post)"
-                            :class="{ 'disabled-delivery-btn': !isPostDeliveryValid(post) }"
+                            :disabled="!isPostDeliveryValid(post) || post._submittingDelivery"
+                            :class="{ 'disabled-delivery-btn': !isPostDeliveryValid(post) || post._submittingDelivery }"
                             :title="!isPostDeliveryValid(post) ? getDeliveryError(post) || 'رابط البوست غير صالح' : 'إعادة إرسال للمراجعة'"
                             class="primary-btn reject-submit-btn"
                             style="font-size: 11px; padding: 6px 12px"
@@ -242,8 +242,8 @@
                           </button>
                           <button
                             v-else
-                            :disabled="!isPostDeliveryValid(post)"
-                            :class="{ 'disabled-delivery-btn': !isPostDeliveryValid(post) }"
+                            :disabled="!isPostDeliveryValid(post) || post._submittingDelivery"
+                            :class="{ 'disabled-delivery-btn': !isPostDeliveryValid(post) || post._submittingDelivery }"
                             :title="!isPostDeliveryValid(post) ? getDeliveryError(post) || 'رابط البوست غير صالح' : 'تسجيل التسليم'"
                             class="primary-btn submit-delivery-btn"
                             style="font-size: 11px; padding: 6px 12px"

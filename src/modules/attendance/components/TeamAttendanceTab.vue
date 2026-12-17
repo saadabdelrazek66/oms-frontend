@@ -123,7 +123,7 @@
                 <th>الاتصال / الاستراحة</th>
                 <th>الـ IP والطريقة</th>
                 <th>الموثوقية</th>
-                <th v-if="can('attendance.manage_reviews')">إجراء فوري</th>
+                <th>إجراءات</th>
               </tr>
             </thead>
             <tbody>
@@ -181,17 +181,27 @@
                   </template>
                   <span v-else class="muted-txt">—</span>
                 </td>
-                <td v-if="can('attendance.manage_reviews')">
-                  <button
-                    v-if="item.record?.check_in_at && !item.record?.check_out_at"
-                    type="button"
-                    class="btn-secondary btn-sm"
-                    :disabled="dispatchingCheckId === item.record.id"
-                    @click="handleDispatchPresence(item.record)"
-                  >
-                    {{ dispatchingCheckId === item.record.id ? 'جارٍ الإرسال...' : 'تحقق تواجد الآن' }}
-                  </button>
-                  <span v-else class="muted-txt">—</span>
+                <td>
+                  <div class="live-actions-cell">
+                    <button
+                      v-if="item.record"
+                      type="button"
+                      class="btn-secondary btn-sm"
+                      @click="openTimelineModal(item.record.id)"
+                    >
+                      🕒 التسلسل الزمني
+                    </button>
+                    <button
+                      v-if="can('attendance.manage_reviews') && item.record?.check_in_at && !item.record?.check_out_at"
+                      type="button"
+                      class="btn-secondary btn-sm"
+                      :disabled="dispatchingCheckId === item.record.id"
+                      @click="handleDispatchPresence(item.record)"
+                    >
+                      {{ dispatchingCheckId === item.record.id ? 'جارٍ الإرسال...' : 'تحقق تواجد الآن' }}
+                    </button>
+                    <span v-if="!item.record" class="muted-txt">—</span>
+                  </div>
                 </td>
               </tr>
             </tbody>
@@ -357,6 +367,13 @@
                 <span class="muted-txt"> • حضور: {{ formatClockTime(rec.check_in_at) }}</span>
               </div>
               <div class="inc-badges">
+                <button
+                  type="button"
+                  class="btn-secondary btn-sm"
+                  @click="openTimelineModal(rec.id)"
+                >
+                  🕒 التسلسل الزمني
+                </button>
                 <span
                   v-if="rec.regularization_status === 'pending'"
                   class="status-pill pill-amber"
@@ -462,7 +479,11 @@
                   {{ resolutionErrors[rec.id].resolution_notes }}
                 </span>
               </div>
-              <div class="field-box actions-end">
+              <div class="field-box actions-end" style="gap: 6px;">
+                <label style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: #cbd5e1; cursor: pointer;">
+                  <input v-model="resolutionForms[rec.id].penalty_exempted" type="checkbox" />
+                  <span>إعفاء من الجزاء</span>
+                </label>
                 <button
                   type="button"
                   class="btn-primary-sm"
@@ -486,8 +507,42 @@
             <label>الشهر</label>
             <input v-model="reportMonth" type="month" class="att-input" @change="fetchMonthlyReport" />
           </div>
-          <div class="field-box actions-end">
+          <div class="field-box actions-end" style="gap: 6px;">
             <button type="button" class="btn-secondary" @click="fetchMonthlyReport">تحديث التقرير</button>
+            <button
+              type="button"
+              class="btn-primary-sm"
+              :disabled="exportingExcel"
+              @click="handleExportExcel()"
+            >
+              {{ exportingExcel ? 'جارٍ التصدير...' : '📊 تصدير Excel شهري' }}
+            </button>
+          </div>
+          <div v-if="monthlyReport && can('attendance.manage_reviews')" class="field-box actions-end" style="gap: 6px;">
+            <span
+              class="status-pill"
+              :class="monthlyReport.month_lock?.is_locked ? 'pill-red' : 'pill-green'"
+            >
+              {{ monthlyReport.month_lock?.is_locked ? '🔒 الشهر مقفل مالياً' : '🔓 الشهر مفتوح للتعديل' }}
+            </span>
+            <button
+              v-if="!monthlyReport.month_lock?.is_locked"
+              type="button"
+              class="btn-primary-sm"
+              :disabled="togglingLock"
+              @click="handleLockMonth"
+            >
+              {{ togglingLock ? 'جارٍ القفل...' : 'إقفال الشهر وحفظ لقطة الرواتب' }}
+            </button>
+            <button
+              v-else-if="can('attendance.manage_settings')"
+              type="button"
+              class="btn-danger-sm"
+              :disabled="togglingLock"
+              @click="handleUnlockMonth"
+            >
+              {{ togglingLock ? 'جارٍ الفتح...' : 'فك قفل الشهر' }}
+            </button>
           </div>
         </div>
       </section>
@@ -510,8 +565,8 @@
           <strong class="text-red">{{ monthlyReport.totals?.total_absent_days ?? 0 }}</strong>
         </div>
         <div class="kpi-box">
-          <span>إجازات بدون أجر</span>
-          <strong class="text-amber">{{ monthlyReport.totals?.total_unpaid_leave_days ?? 0 }}</strong>
+          <span>إجمالي خصم الحضور المقترح</span>
+          <strong class="text-red">{{ Number(monthlyReport.totals?.total_attendance_deduction_estimate ?? 0).toLocaleString() }} ج.م</strong>
         </div>
         <div class="kpi-box">
           <span>سجلات غير مكتملة / تنبيهات</span>
@@ -532,12 +587,13 @@
                 <th>النظام</th>
                 <th>أيام مجدولة</th>
                 <th>حضور</th>
-                <th>تأخير</th>
+                <th>تأخير / مبكر</th>
                 <th>غياب</th>
-                <th>إجازة مدفوعة</th>
                 <th>بدون أجر</th>
                 <th>ساعات العمل</th>
+                <th>الخصم المقترح</th>
                 <th>متوسط الموثوقية</th>
+                <th>تصدير</th>
               </tr>
             </thead>
             <tbody>
@@ -553,11 +609,16 @@
                   <span :class="row.total_late_minutes > 0 ? 'text-amber' : 'muted-txt'">
                     {{ row.late_days }} ({{ row.total_late_minutes }} د)
                   </span>
+                  <div v-if="row.total_early_leave_minutes > 0" class="muted-txt" style="font-size: 11px;">
+                    مبكر: {{ row.total_early_leave_minutes }} د
+                  </div>
                 </td>
                 <td>
                   <strong :class="row.absent_days > 0 ? 'text-red' : 'text-green'">{{ row.absent_days }}</strong>
+                  <div v-if="row.exempted_absent_days > 0" class="muted-txt" style="font-size: 11px;">
+                    معفى: {{ row.exempted_absent_days }}
+                  </div>
                 </td>
-                <td>{{ row.paid_leave_days }}</td>
                 <td>
                   <span :class="row.unpaid_leave_days > 0 ? 'text-amber' : 'muted-txt'">
                     {{ row.unpaid_leave_days }}
@@ -565,7 +626,23 @@
                 </td>
                 <td><strong>{{ row.total_worked_hours }} س</strong></td>
                 <td>
+                  <strong :class="(row.total_attendance_deduction_estimate || 0) > 0 ? 'text-red' : 'muted-txt'">
+                    {{ Number(row.total_attendance_deduction_estimate || 0).toLocaleString() }} ج.م
+                  </strong>
+                </td>
+                <td>
                   <strong :class="scoreClass(row.avg_verification_score)">{{ row.avg_verification_score }}%</strong>
+                </td>
+                <td>
+                  <button
+                    type="button"
+                    class="btn-secondary btn-sm"
+                    :disabled="exportingUserId === row.user.id"
+                    title="تصدير ملف Excel خاص بهذا الموظف يشمل السجل اليومي"
+                    @click="handleExportExcel(row.user.id)"
+                  >
+                    {{ exportingUserId === row.user.id ? '...' : '📥 Excel' }}
+                  </button>
                 </td>
               </tr>
             </tbody>
@@ -573,11 +650,73 @@
         </div>
       </section>
     </template>
+
+    <!-- ==================== SHIFT TIMELINE & AUDIT MODAL ==================== -->
+    <BaseModal
+      v-model="timelineModal.open"
+      title="التسلسل الزمني وتدقيق الوردية"
+      :subtitle="timelineSubtitle"
+      max-width="680px"
+    >
+      <div class="timeline-modal-body" dir="rtl">
+        <div v-if="timelineModal.loading" class="empty-box">جارٍ تحميل التسلسل الزمني للوردية...</div>
+        <div v-else-if="timelineModal.error" class="timeline-error">{{ timelineModal.error }}</div>
+        <template v-else-if="timelineModal.data">
+          <div class="tl-summary-strip">
+            <div class="tl-stat">
+              <span>صافي العمل</span>
+              <strong>{{ formatMinutesAr(timelineModal.data.record?.worked_minutes || 0) }}</strong>
+            </div>
+            <div class="tl-stat">
+              <span>الاستراحة</span>
+              <strong>{{ formatMinutesAr(timelineModal.data.record?.break_minutes || 0) }}</strong>
+            </div>
+            <div class="tl-stat">
+              <span>التأخير / مبكر</span>
+              <strong>{{ timelineModal.data.record?.late_minutes || 0 }}د / {{ timelineModal.data.record?.early_leave_minutes || 0 }}د</strong>
+            </div>
+            <div class="tl-stat">
+              <span>إضافي {{ timelineModal.data.record?.overtime_approved ? '(معتمد)' : '' }}</span>
+              <strong>{{ timelineModal.data.record?.overtime_minutes || 0 }} د</strong>
+            </div>
+            <div class="tl-stat">
+              <span>الموثوقية</span>
+              <strong :class="scoreClass(timelineModal.data.record?.verification_score)">
+                {{ timelineModal.data.record?.verification_score ?? 100 }}%
+              </strong>
+            </div>
+          </div>
+
+          <div v-if="!timelineModal.data.events?.length" class="empty-box">
+            لا توجد أحداث مسجلة لهذه الوردية بعد.
+          </div>
+
+          <ul v-else class="tl-list">
+            <li
+              v-for="ev in timelineModal.data.events"
+              :key="ev.id"
+              class="tl-item"
+              :class="`tl-${ev.severity || 'info'}`"
+            >
+              <div class="tl-dot"></div>
+              <div class="tl-content">
+                <div class="tl-head">
+                  <strong>{{ ev.title }}</strong>
+                  <span class="tl-time">{{ formatClockTime(ev.timestamp) }}</span>
+                </div>
+                <p v-if="ev.subtitle" class="tl-sub">{{ ev.subtitle }}</p>
+              </div>
+            </li>
+          </ul>
+        </template>
+      </div>
+    </BaseModal>
   </div>
 </template>
 
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
+import BaseModal from '@/components/ui/BaseModal.vue'
 import alertService from '@/services/alertService'
 import { can } from '@/utils/permissions'
 import { attendanceApi } from '../api/attendanceApi'
@@ -642,6 +781,22 @@ const resolutionErrors = reactive({})
 
 const reportMonth = ref(new Date().toISOString().slice(0, 7))
 const monthlyReport = ref(null)
+const togglingLock = ref(false)
+const exportingExcel = ref(false)
+const exportingUserId = ref(null)
+
+const timelineModal = reactive({
+  open: false,
+  loading: false,
+  error: '',
+  data: null,
+})
+
+const timelineSubtitle = computed(() => {
+  const rec = timelineModal.data?.record
+  if (!rec) return 'عرض الأحداث الزمنية، الاستراحات، تحقق التواجد، وأنشطة النظام'
+  return `${rec.user?.name || 'موظف'} • ${rec.work_date || ''}`
+})
 
 const availableDepartments = computed(() => {
   const map = new Map()
@@ -728,6 +883,7 @@ const fetchIncompleteRecords = async () => {
           check_out_at: smartSuggested,
           resolution_type: 'manual_checkout',
           resolution_notes: '',
+          penalty_exempted: Boolean(rec.penalty_exempted),
         }
       }
     })
@@ -747,6 +903,88 @@ const fetchMonthlyReport = async () => {
     alertService.error(err.response?.data?.message || 'تعذر جلب التقرير الشهري.')
   } finally {
     loadingReport.value = false
+  }
+}
+
+const openTimelineModal = async (recordId) => {
+  if (!recordId) return
+  timelineModal.open = true
+  timelineModal.loading = true
+  timelineModal.error = ''
+  timelineModal.data = null
+  try {
+    const res = await attendanceApi.getRecordTimeline(recordId)
+    timelineModal.data = res.data?.data || null
+  } catch (err) {
+    timelineModal.error = err.response?.data?.message || 'تعذر جلب التسلسل الزمني للوردية.'
+  } finally {
+    timelineModal.loading = false
+  }
+}
+
+const handleExportExcel = async (userId = null) => {
+  if (userId) {
+    exportingUserId.value = userId
+  } else {
+    exportingExcel.value = true
+  }
+  try {
+    await attendanceApi.exportMonthlyExcel({
+      month: reportMonth.value,
+      ...(userId ? { user_id: userId } : {}),
+    })
+    alertService.success('تم تجهيز وتنزيل ملف Excel بنجاح.')
+  } catch (err) {
+    alertService.error(err.response?.data?.message || 'تعذر تصدير ملف Excel.')
+  } finally {
+    exportingExcel.value = false
+    exportingUserId.value = null
+  }
+}
+
+const handleLockMonth = async () => {
+  const confirmed = await alertService.confirm({
+    title: 'إقفال الشهر المالي وحفظ اللقطة',
+    message: `سيتم تجميد سجلات حضور شهر (${reportMonth.value}) وحفظ لقطة الرواتب ومنع أي تعديلات لاحقة. هل تريد المتابعة؟`,
+    type: 'warning',
+    confirmText: 'نعم، إقفال الشهر',
+    cancelText: 'إلغاء',
+    isDestructive: false,
+  })
+  if (!confirmed) return
+
+  togglingLock.value = true
+  try {
+    const res = await attendanceApi.lockMonth({ month: reportMonth.value })
+    alertService.success(res.data?.message || 'تم إقفال الشهر بنجاح.')
+    await fetchMonthlyReport()
+  } catch (err) {
+    alertService.error(extractApiErrors(err, 'تعذر إقفال الشهر.').message)
+  } finally {
+    togglingLock.value = false
+  }
+}
+
+const handleUnlockMonth = async () => {
+  const confirmed = await alertService.confirm({
+    title: 'فك قفل الشهر المالي',
+    message: `هل تريد إعادة فتح شهر (${reportMonth.value}) للسماح بتعديل السجلات؟`,
+    type: 'warning',
+    confirmText: 'نعم، فك القفل',
+    cancelText: 'إلغاء',
+    isDestructive: true,
+  })
+  if (!confirmed) return
+
+  togglingLock.value = true
+  try {
+    const res = await attendanceApi.unlockMonth(reportMonth.value, { unlock_reason: 'إعادة فتح لمراجعة إدارية' })
+    alertService.success(res.data?.message || 'تم فك القفل بنجاح.')
+    await fetchMonthlyReport()
+  } catch (err) {
+    alertService.error(extractApiErrors(err, 'تعذر فك قفل الشهر.').message)
+  } finally {
+    togglingLock.value = false
   }
 }
 
@@ -872,6 +1110,7 @@ const handleResolveRecord = async (rec) => {
       check_out_at: form.check_out_at ? form.check_out_at.replace('T', ' ') + ':00' : null,
       resolution_type: form.resolution_type,
       resolution_notes: (form.resolution_notes || '').trim() || null,
+      penalty_exempted: Boolean(form.penalty_exempted),
     })
     alertService.success('تمت تسوية السجل بنجاح.')
     await Promise.all([fetchIncompleteRecords(), fetchReviewsSummary()])
@@ -1339,5 +1578,115 @@ onMounted(() => {
 .ev-chip-shift {
   border-color: rgba(56, 189, 248, 0.4);
   color: #7dd3fc;
+}
+
+.live-actions-cell {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.timeline-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.timeline-error {
+  padding: 12px;
+  border-radius: 10px;
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  color: #fca5a5;
+  font-size: 13px;
+}
+
+.tl-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+}
+
+.tl-stat {
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(135, 155, 230, 0.16);
+  border-radius: 10px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tl-stat span {
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.tl-stat strong {
+  font-size: 13px;
+  color: #f8fafc;
+}
+
+.tl-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 14px 0 0;
+  border-right: 2px solid rgba(148, 163, 184, 0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 420px;
+  overflow-y: auto;
+}
+
+.tl-item {
+  position: relative;
+  padding-right: 14px;
+}
+
+.tl-dot {
+  position: absolute;
+  right: -20px;
+  top: 6px;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: #38bdf8;
+  border: 2px solid #0f172a;
+}
+
+.tl-item.tl-success .tl-dot { background: #22c55e; }
+.tl-item.tl-warning .tl-dot { background: #f59e0b; }
+.tl-item.tl-danger .tl-dot { background: #ef4444; }
+.tl-item.tl-info .tl-dot { background: #38bdf8; }
+
+.tl-content {
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(135, 155, 230, 0.14);
+  border-radius: 10px;
+  padding: 9px 12px;
+}
+
+.tl-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: #f8fafc;
+}
+
+.tl-time {
+  font-size: 11.5px;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+}
+
+.tl-sub {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: #cbd5e1;
+  line-height: 1.5;
 }
 </style>

@@ -50,7 +50,7 @@ api.interceptors.response.use(
       const msg = error.response.data?.message || 'المنظومة في وضع الصيانة والتجميد المؤقت (للقراءة فقط).';
       import('./services/alertService').then(m => {
         m.default.warning(msg);
-      }).catch(() => {});
+      }).catch(() => { });
     }
 
     return Promise.reject(error)

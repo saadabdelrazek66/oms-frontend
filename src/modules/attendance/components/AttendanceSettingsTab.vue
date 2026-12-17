@@ -57,6 +57,51 @@
           </div>
 
           <div class="field-box">
+            <label for="early-leave-grace">فترة السماح للانصراف المبكر (دقيقة)</label>
+            <input
+              id="early-leave-grace"
+              v-model.number="form.early_leave_grace_minutes"
+              type="number"
+              min="0"
+              max="120"
+              class="att-input"
+              :class="{ 'input-error': fieldErrors.early_leave_grace_minutes }"
+              @input="clearError('early_leave_grace_minutes')"
+            />
+            <span v-if="fieldErrors.early_leave_grace_minutes" class="field-error">{{ fieldErrors.early_leave_grace_minutes }}</span>
+          </div>
+
+          <div class="field-box">
+            <label for="max-break-minutes">الحد اليومي للاستراحة (دقيقة، 0 = بلا حد)</label>
+            <input
+              id="max-break-minutes"
+              v-model.number="form.max_break_minutes_per_day"
+              type="number"
+              min="0"
+              max="240"
+              class="att-input"
+              :class="{ 'input-error': fieldErrors.max_break_minutes_per_day }"
+              @input="clearError('max_break_minutes_per_day')"
+            />
+            <span v-if="fieldErrors.max_break_minutes_per_day" class="field-error">{{ fieldErrors.max_break_minutes_per_day }}</span>
+          </div>
+
+          <div class="field-box">
+            <label for="overtime-threshold">حد بدء احتساب الإضافي بعد الشيفت (دقيقة)</label>
+            <input
+              id="overtime-threshold"
+              v-model.number="form.overtime_threshold_minutes"
+              type="number"
+              min="0"
+              max="180"
+              class="att-input"
+              :class="{ 'input-error': fieldErrors.overtime_threshold_minutes }"
+              @input="clearError('overtime_threshold_minutes')"
+            />
+            <span v-if="fieldErrors.overtime_threshold_minutes" class="field-error">{{ fieldErrors.overtime_threshold_minutes }}</span>
+          </div>
+
+          <div class="field-box">
             <label for="auto-close-hours">إغلاق الشيفت المنسي تلقائياً بعد (ساعة)</label>
             <input
               id="auto-close-hours"
@@ -243,6 +288,14 @@
           </label>
 
           <label class="toggle-card">
+            <input v-model="form.enforce_onsite_location_on_checkout" type="checkbox" />
+            <div>
+              <strong>إلزام موظفي المقر بالتحقق الجغرافي/الشبكي عند الانصراف</strong>
+              <small>منع تسجيل الانصراف لموظف المقر من خارج شبكة الشركة أو نطاق الفروع، وتسجيل مخالفة فورية.</small>
+            </div>
+          </label>
+
+          <label class="toggle-card">
             <input v-model="form.auto_approve_first_device" type="checkbox" />
             <div>
               <strong>اعتماد أول جهاز للموظف تلقائياً</strong>
@@ -315,6 +368,86 @@
           </div>
         </div>
 
+        <div class="subblock" style="margin-top: 16px;">
+          <div class="subblock-head">
+            <div>
+              <h4>قواعد الجزاءات والخصم التلقائي في مسير الرواتب</h4>
+              <p>تُستخدم لحساب الخصم المقترح في كشف المرتبات (الغياب بدون إذن والتأخير/الانصراف المبكر غير المعفى).</p>
+            </div>
+            <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+              <input v-model="form.late_deduction_enabled" type="checkbox" />
+              <span>تفعيل احتساب خصم دقائق التأخير والانصراف المبكر</span>
+            </label>
+          </div>
+
+          <div class="form-grid">
+            <div class="field-box">
+              <label for="abs-factor">معامل خصم يوم الغياب بدون إذن (أيام)</label>
+              <input
+                id="abs-factor"
+                v-model.number="form.unexcused_absence_deduction_days"
+                type="number"
+                step="0.25"
+                min="0"
+                max="3"
+                class="att-input"
+                :class="{ 'input-error': fieldErrors.unexcused_absence_deduction_days }"
+                @input="clearError('unexcused_absence_deduction_days')"
+              />
+              <span v-if="fieldErrors.unexcused_absence_deduction_days" class="field-error">{{ fieldErrors.unexcused_absence_deduction_days }}</span>
+            </div>
+
+            <div class="field-box">
+              <label for="late-free">رصيد التأخير المجاني شهرياً (دقيقة)</label>
+              <input
+                id="late-free"
+                v-model.number="form.late_monthly_free_minutes"
+                type="number"
+                min="0"
+                max="600"
+                :disabled="!form.late_deduction_enabled"
+                class="att-input"
+                :class="{ 'input-error': fieldErrors.late_monthly_free_minutes }"
+                @input="clearError('late_monthly_free_minutes')"
+              />
+              <span v-if="fieldErrors.late_monthly_free_minutes" class="field-error">{{ fieldErrors.late_monthly_free_minutes }}</span>
+            </div>
+
+            <div class="field-box">
+              <label for="late-unit-min">كل كم دقيقة تأخير تُحسب وحدة خصم</label>
+              <input
+                id="late-unit-min"
+                v-model.number="form.late_minutes_per_deduction_unit"
+                type="number"
+                min="5"
+                max="480"
+                :disabled="!form.late_deduction_enabled"
+                class="att-input"
+                :class="{ 'input-error': fieldErrors.late_minutes_per_deduction_unit }"
+                @input="clearError('late_minutes_per_deduction_unit')"
+              />
+              <span v-if="fieldErrors.late_minutes_per_deduction_unit" class="field-error">{{ fieldErrors.late_minutes_per_deduction_unit }}</span>
+            </div>
+
+            <div class="field-box">
+              <label for="late-unit-hrs">عدد ساعات الأجر المخصومة لكل وحدة</label>
+              <input
+                id="late-unit-hrs"
+                v-model.number="form.late_deduction_unit_hours"
+                type="number"
+                step="0.25"
+                min="0"
+                max="8"
+                :disabled="!form.late_deduction_enabled"
+                class="att-input"
+                :class="{ 'input-error': fieldErrors.late_deduction_unit_hours }"
+                @input="clearError('late_deduction_unit_hours')"
+              />
+              <span v-if="fieldErrors.late_deduction_unit_hours" class="field-error">{{ fieldErrors.late_deduction_unit_hours }}</span>
+            </div>
+          </div>
+        </div>
+
         <div v-if="formError" class="info-banner banner-error">
           <span>{{ formError }}</span>
         </div>
@@ -326,6 +459,178 @@
         </div>
       </section>
     </form>
+
+    <!-- 3. Multi-Branch Geofencing Management -->
+    <section v-if="!loading" class="att-card branches-section">
+      <div class="subblock-head">
+        <div>
+          <h3>الفروع والمقرات الإضافية (Multi-Branch Geofencing)</h3>
+          <p>إضافة فروع أو مقرات بديلة بشبكات IP ونطاق GPS مستقل ليتم قبول حضور وانصراف موظفي المقر من أي فرع مفعّل.</p>
+        </div>
+        <button type="button" class="btn-secondary btn-sm" @click="openNewBranchForm">
+          + إضافة فرع جديد
+        </button>
+      </div>
+
+      <div v-if="branchFormOpen" class="branch-editor-card">
+        <div class="subblock-head" style="margin-bottom: 12px;">
+          <h4>{{ branchForm.id ? 'تعديل بيانات الفرع' : 'إضافة فرع / مقر جديد' }}</h4>
+          <button type="button" class="btn-secondary btn-sm" @click="closeBranchForm">إغلاق</button>
+        </div>
+
+        <div class="form-grid">
+          <div class="field-box">
+            <label>اسم الفرع / المقر *</label>
+            <input
+              v-model="branchForm.name"
+              type="text"
+              class="att-input"
+              :class="{ 'input-error': branchErrors.name }"
+              placeholder="مثال: فرع المهندسين"
+              @input="delete branchErrors.name"
+            />
+            <span v-if="branchErrors.name" class="field-error">{{ branchErrors.name }}</span>
+          </div>
+
+          <div class="field-box">
+            <label>كود الفرع (اختياري)</label>
+            <input
+              v-model="branchForm.code"
+              type="text"
+              dir="ltr"
+              class="att-input"
+              :class="{ 'input-error': branchErrors.code }"
+              placeholder="مثال: BR-GIZA"
+              @input="delete branchErrors.code"
+            />
+            <span v-if="branchErrors.code" class="field-error">{{ branchErrors.code }}</span>
+          </div>
+
+          <div class="field-box">
+            <label>نصف القطر المسموح (متر) *</label>
+            <input
+              v-model.number="branchForm.radius_meters"
+              type="number"
+              class="att-input"
+              :class="{ 'input-error': branchErrors.radius_meters }"
+              @input="delete branchErrors.radius_meters"
+            />
+            <span v-if="branchErrors.radius_meters" class="field-error">{{ branchErrors.radius_meters }}</span>
+          </div>
+
+          <div class="field-box" style="justify-content: flex-end;">
+            <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; padding: 8px 0;">
+              <input v-model="branchForm.is_active" type="checkbox" />
+              <span>فرع مفعّل ويُقبل التسجيل منه</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="subblock" style="margin-top: 14px;">
+          <div class="subblock-head">
+            <h4>إحداثيات الموقع الجغرافي (GPS)</h4>
+            <button type="button" class="btn-secondary btn-sm" :disabled="capturingBranchGps" @click="captureBranchGps">
+              {{ capturingBranchGps ? 'جارٍ الالتقاط...' : 'التقاط موقعي الحالي' }}
+            </button>
+          </div>
+          <div class="form-grid">
+            <div class="field-box">
+              <label>خط العرض (Latitude)</label>
+              <input
+                v-model="branchForm.latitude"
+                type="number"
+                step="0.0000001"
+                dir="ltr"
+                class="att-input"
+                :class="{ 'input-error': branchErrors.latitude }"
+                @input="delete branchErrors.latitude; delete branchErrors.allowed_ips"
+              />
+              <span v-if="branchErrors.latitude" class="field-error">{{ branchErrors.latitude }}</span>
+            </div>
+            <div class="field-box">
+              <label>خط الطول (Longitude)</label>
+              <input
+                v-model="branchForm.longitude"
+                type="number"
+                step="0.0000001"
+                dir="ltr"
+                class="att-input"
+                :class="{ 'input-error': branchErrors.longitude }"
+                @input="delete branchErrors.longitude; delete branchErrors.allowed_ips"
+              />
+              <span v-if="branchErrors.longitude" class="field-error">{{ branchErrors.longitude }}</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="subblock" style="margin-top: 14px;">
+          <div class="subblock-head">
+            <h4>عناوين IP / CIDR للفرع</h4>
+            <button v-if="detectedClientIp" type="button" class="btn-secondary btn-sm" @click="addDetectedIpToBranch">
+              إضافة الـ IP الحالي ({{ detectedClientIp }})
+            </button>
+          </div>
+          <div class="ip-add-row">
+            <input
+              v-model="newBranchIp"
+              type="text"
+              dir="ltr"
+              class="att-input grow"
+              :class="{ 'input-error': branchIpError || branchErrors.allowed_ips }"
+              placeholder="مثال: 102.44.10.20 أو 10.20.0.0/24"
+              @input="branchIpError = ''; delete branchErrors.allowed_ips"
+              @keydown.enter.prevent="addBranchIp"
+            />
+            <button type="button" class="btn-secondary" @click="addBranchIp">إضافة IP</button>
+          </div>
+          <span v-if="branchIpError" class="field-error">{{ branchIpError }}</span>
+          <span v-else-if="branchErrors.allowed_ips" class="field-error">{{ branchErrors.allowed_ips }}</span>
+
+          <div v-if="branchForm.allowed_ips.length" class="ip-chips">
+            <span v-for="(ip, idx) in branchForm.allowed_ips" :key="ip" class="ip-chip">
+              <b dir="ltr">{{ ip }}</b>
+              <button type="button" @click="branchForm.allowed_ips.splice(idx, 1)">×</button>
+            </span>
+          </div>
+        </div>
+
+        <div class="save-bar">
+          <button type="button" class="btn-primary-glow" :disabled="savingBranch" @click="saveBranch">
+            {{ savingBranch ? 'جارٍ الحفظ...' : (branchForm.id ? 'تحديث الفرع' : 'حفظ الفرع') }}
+          </button>
+        </div>
+      </div>
+
+      <div v-if="!locations.length" class="hint-text">
+        لا توجد فروع إضافية مسجلة بعد. يعتمد الموظفون حالياً على إعدادات المقر الرئيسي أعلاه فقط.
+      </div>
+      <div v-else class="branches-grid">
+        <article v-for="loc in locations" :key="loc.id" class="branch-card">
+          <div class="branch-card-head">
+            <div>
+              <strong>{{ loc.name }}</strong>
+              <span v-if="loc.code" class="branch-code" dir="ltr">{{ loc.code }}</span>
+            </div>
+            <span class="status-pill" :class="loc.is_active ? 'pill-active' : 'pill-inactive'">
+              {{ loc.is_active ? 'مفعّل' : 'متوقف' }}
+            </span>
+          </div>
+          <div class="branch-meta">
+            <span>النطاق: <strong>{{ loc.radius_meters }} م</strong></span>
+            <span v-if="loc.latitude !== null && loc.longitude !== null" dir="ltr">
+              GPS: {{ Number(loc.latitude).toFixed(5) }}, {{ Number(loc.longitude).toFixed(5) }}
+            </span>
+            <span v-if="(loc.allowed_ips || []).length" dir="ltr">
+              IPs: {{ loc.allowed_ips.join('، ') }}
+            </span>
+          </div>
+          <div class="branch-actions">
+            <button type="button" class="btn-secondary btn-sm" @click="editBranch(loc)">تعديل</button>
+            <button type="button" class="btn-danger-sm" @click="deleteBranch(loc)">حذف</button>
+          </div>
+        </article>
+      </div>
+    </section>
   </div>
 </template>
 
@@ -337,6 +642,7 @@ import { captureCurrentPosition } from '../utils/deviceAndGeo'
 import {
   extractApiErrors,
   isValidIpRule,
+  validateLocationForm,
   validatePolicyForm,
 } from '../validation/attendanceValidator'
 
@@ -357,7 +663,16 @@ const form = reactive({
   max_gps_accuracy_meters: 250,
   allowed_office_ips: [],
   onsite_verification_mode: 'either',
+  enforce_onsite_location_on_checkout: false,
   grace_minutes: 15,
+  early_leave_grace_minutes: 10,
+  max_break_minutes_per_day: 60,
+  overtime_threshold_minutes: 15,
+  unexcused_absence_deduction_days: 1,
+  late_deduction_enabled: false,
+  late_monthly_free_minutes: 45,
+  late_minutes_per_deduction_unit: 60,
+  late_deduction_unit_hours: 1,
   require_device_binding: true,
   auto_approve_first_device: true,
   require_webauthn_for_remote: false,
@@ -393,7 +708,16 @@ const applyPolicy = (p) => {
   form.max_gps_accuracy_meters = Number(p.max_gps_accuracy_meters ?? 250)
   form.allowed_office_ips = Array.isArray(p.allowed_office_ips) ? [...p.allowed_office_ips] : []
   form.onsite_verification_mode = p.onsite_verification_mode || 'either'
+  form.enforce_onsite_location_on_checkout = Boolean(p.enforce_onsite_location_on_checkout)
   form.grace_minutes = Number(p.grace_minutes ?? 15)
+  form.early_leave_grace_minutes = Number(p.early_leave_grace_minutes ?? 10)
+  form.max_break_minutes_per_day = Number(p.max_break_minutes_per_day ?? 60)
+  form.overtime_threshold_minutes = Number(p.overtime_threshold_minutes ?? 15)
+  form.unexcused_absence_deduction_days = Number(p.unexcused_absence_deduction_days ?? 1)
+  form.late_deduction_enabled = Boolean(p.late_deduction_enabled)
+  form.late_monthly_free_minutes = Number(p.late_monthly_free_minutes ?? 45)
+  form.late_minutes_per_deduction_unit = Number(p.late_minutes_per_deduction_unit ?? 60)
+  form.late_deduction_unit_hours = Number(p.late_deduction_unit_hours ?? 1)
   form.require_device_binding = Boolean(p.require_device_binding)
   form.auto_approve_first_device = Boolean(p.auto_approve_first_device)
   form.require_webauthn_for_remote = Boolean(p.require_webauthn_for_remote)
@@ -414,10 +738,175 @@ const fetchPolicy = async () => {
     const payload = res.data?.data
     detectedClientIp.value = payload?.detected_client_ip || ''
     applyPolicy(payload?.policy)
+    locations.value = Array.isArray(payload?.locations) ? payload.locations : []
   } catch (err) {
     alertService.error(extractApiErrors(err, 'تعذر تحميل إعدادات السياسة.').message)
   } finally {
     loading.value = false
+  }
+}
+
+const locations = ref([])
+const branchFormOpen = ref(false)
+const savingBranch = ref(false)
+const capturingBranchGps = ref(false)
+const newBranchIp = ref('')
+const branchIpError = ref('')
+const branchErrors = reactive({})
+
+const branchForm = reactive({
+  id: null,
+  name: '',
+  code: '',
+  latitude: null,
+  longitude: null,
+  radius_meters: 150,
+  allowed_ips: [],
+  is_active: true,
+})
+
+const resetBranchForm = () => {
+  branchForm.id = null
+  branchForm.name = ''
+  branchForm.code = ''
+  branchForm.latitude = null
+  branchForm.longitude = null
+  branchForm.radius_meters = 150
+  branchForm.allowed_ips = []
+  branchForm.is_active = true
+  newBranchIp.value = ''
+  branchIpError.value = ''
+  Object.keys(branchErrors).forEach((k) => delete branchErrors[k])
+}
+
+const openNewBranchForm = () => {
+  resetBranchForm()
+  branchFormOpen.value = true
+}
+
+const editBranch = (loc) => {
+  resetBranchForm()
+  branchForm.id = loc.id
+  branchForm.name = loc.name || ''
+  branchForm.code = loc.code || ''
+  branchForm.latitude = loc.latitude ?? null
+  branchForm.longitude = loc.longitude ?? null
+  branchForm.radius_meters = Number(loc.radius_meters ?? 150)
+  branchForm.allowed_ips = Array.isArray(loc.allowed_ips) ? [...loc.allowed_ips] : []
+  branchForm.is_active = Boolean(loc.is_active ?? true)
+  branchFormOpen.value = true
+}
+
+const closeBranchForm = () => {
+  branchFormOpen.value = false
+  resetBranchForm()
+}
+
+const addBranchIp = () => {
+  const ip = newBranchIp.value.trim()
+  if (!ip) {
+    branchIpError.value = 'أدخل عنوان IP أو نطاق CIDR أولاً.'
+    return
+  }
+  if (!isValidIpRule(ip)) {
+    branchIpError.value = 'صيغة الـ IP غير صالحة.'
+    return
+  }
+  if (branchForm.allowed_ips.includes(ip)) {
+    branchIpError.value = 'هذا العنوان مضاف بالفعل.'
+    return
+  }
+  branchForm.allowed_ips.push(ip)
+  newBranchIp.value = ''
+  branchIpError.value = ''
+  delete branchErrors.allowed_ips
+}
+
+const addDetectedIpToBranch = () => {
+  const ip = detectedClientIp.value.trim()
+  if (!ip || !isValidIpRule(ip)) return
+  if (!branchForm.allowed_ips.includes(ip)) {
+    branchForm.allowed_ips.push(ip)
+    delete branchErrors.allowed_ips
+  }
+}
+
+const captureBranchGps = async () => {
+  capturingBranchGps.value = true
+  try {
+    const geo = await captureCurrentPosition()
+    if (!geo.ok) {
+      alertService.error(geo.messageAr)
+      return
+    }
+    branchForm.latitude = geo.lat
+    branchForm.longitude = geo.lng
+    delete branchErrors.latitude
+    delete branchErrors.longitude
+    delete branchErrors.allowed_ips
+    alertService.success(`تم التقاط إحداثيات الفرع (${geo.lat}, ${geo.lng}).`)
+  } finally {
+    capturingBranchGps.value = false
+  }
+}
+
+const saveBranch = async () => {
+  Object.keys(branchErrors).forEach((k) => delete branchErrors[k])
+  const payload = {
+    name: String(branchForm.name || '').trim(),
+    code: String(branchForm.code || '').trim() || null,
+    latitude: branchForm.latitude === '' || branchForm.latitude === null ? null : Number(branchForm.latitude),
+    longitude: branchForm.longitude === '' || branchForm.longitude === null ? null : Number(branchForm.longitude),
+    radius_meters: Number(branchForm.radius_meters || 150),
+    allowed_ips: [...branchForm.allowed_ips],
+    is_active: Boolean(branchForm.is_active),
+  }
+
+  const check = validateLocationForm(payload)
+  if (!check.valid) {
+    Object.assign(branchErrors, check.errors)
+    alertService.error(Object.values(check.errors)[0])
+    return
+  }
+
+  savingBranch.value = true
+  try {
+    if (branchForm.id) {
+      await attendanceApi.updateLocation(branchForm.id, payload)
+      alertService.success('تم تحديث بيانات الفرع بنجاح.')
+    } else {
+      await attendanceApi.createLocation(payload)
+      alertService.success('تمت إضافة الفرع بنجاح.')
+    }
+    const listRes = await attendanceApi.getLocations()
+    locations.value = listRes.data?.data?.locations || []
+    closeBranchForm()
+  } catch (err) {
+    const parsed = extractApiErrors(err, 'تعذر حفظ بيانات الفرع.')
+    Object.assign(branchErrors, parsed.fieldErrors)
+    alertService.error(parsed.message)
+  } finally {
+    savingBranch.value = false
+  }
+}
+
+const deleteBranch = async (loc) => {
+  const confirmed = await alertService.confirm({
+    title: 'حذف الفرع / المقر',
+    message: `هل تريد حذف فرع "${loc.name}"؟ لن تتأثر سجلات الحضور السابقة.`,
+    type: 'warning',
+    confirmText: 'حذف',
+    cancelText: 'إلغاء',
+    isDestructive: true,
+  })
+  if (!confirmed) return
+
+  try {
+    await attendanceApi.deleteLocation(loc.id)
+    locations.value = locations.value.filter((item) => item.id !== loc.id)
+    alertService.success('تم حذف الفرع بنجاح.')
+  } catch (err) {
+    alertService.error(extractApiErrors(err, 'تعذر حذف الفرع.').message)
   }
 }
 
@@ -745,5 +1234,93 @@ onMounted(fetchPolicy)
 .btn-sm {
   padding: 6px 12px;
   font-size: 12px;
+}
+
+.branch-editor-card {
+  margin-top: 14px;
+  padding: 16px;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+}
+
+.branches-grid {
+  margin-top: 14px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.branch-card {
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(135, 155, 230, 0.16);
+  border-radius: 12px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.branch-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.branch-card-head strong {
+  color: #f8fafc;
+  font-size: 14px;
+}
+
+.branch-code {
+  margin-right: 6px;
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.15);
+  color: #cbd5e1;
+}
+
+.status-pill {
+  font-size: 11px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-weight: 700;
+}
+
+.pill-active {
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+}
+
+.pill-inactive {
+  background: rgba(239, 68, 68, 0.14);
+  color: #fca5a5;
+}
+
+.branch-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.branch-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.btn-danger-sm {
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  color: #fecaca;
+  border-radius: 9px;
+  padding: 6px 12px;
+  font-weight: 700;
+  font-size: 12px;
+  cursor: pointer;
 }
 </style>

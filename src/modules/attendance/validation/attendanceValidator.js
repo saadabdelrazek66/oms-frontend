@@ -100,6 +100,41 @@ export function validatePolicyForm(form) {
     errors.grace_minutes = 'فترة السماح يجب أن تكون بين 0 و 120 دقيقة.'
   }
 
+  const earlyGrace = Number(form.early_leave_grace_minutes ?? 10)
+  if (Number.isNaN(earlyGrace) || earlyGrace < 0 || earlyGrace > 120) {
+    errors.early_leave_grace_minutes = 'فترة السماح للانصراف المبكر يجب أن تكون بين 0 و 120 دقيقة.'
+  }
+
+  const maxBreak = Number(form.max_break_minutes_per_day ?? 60)
+  if (Number.isNaN(maxBreak) || maxBreak < 0 || maxBreak > 240) {
+    errors.max_break_minutes_per_day = 'الحد اليومي للاستراحات يجب أن يكون بين 0 و 240 دقيقة.'
+  }
+
+  const otThreshold = Number(form.overtime_threshold_minutes ?? 15)
+  if (Number.isNaN(otThreshold) || otThreshold < 0 || otThreshold > 180) {
+    errors.overtime_threshold_minutes = 'حد احتساب الوقت الإضافي يجب أن يكون بين 0 و 180 دقيقة.'
+  }
+
+  const absFactor = Number(form.unexcused_absence_deduction_days ?? 1)
+  if (Number.isNaN(absFactor) || absFactor < 0 || absFactor > 3) {
+    errors.unexcused_absence_deduction_days = 'معامل خصم يوم الغياب يجب أن يكون بين 0 و 3 أيام.'
+  }
+
+  const lateFree = Number(form.late_monthly_free_minutes ?? 45)
+  if (Number.isNaN(lateFree) || lateFree < 0 || lateFree > 600) {
+    errors.late_monthly_free_minutes = 'رصيد دقائق التأخير المجاني يجب أن يكون بين 0 و 600 دقيقة.'
+  }
+
+  const lateUnitMin = Number(form.late_minutes_per_deduction_unit ?? 60)
+  if (Number.isNaN(lateUnitMin) || lateUnitMin < 5 || lateUnitMin > 480) {
+    errors.late_minutes_per_deduction_unit = 'وحدة دقائق الخصم يجب أن تكون بين 5 و 480 دقيقة.'
+  }
+
+  const lateUnitHrs = Number(form.late_deduction_unit_hours ?? 1)
+  if (Number.isNaN(lateUnitHrs) || lateUnitHrs < 0 || lateUnitHrs > 8) {
+    errors.late_deduction_unit_hours = 'ساعات الخصم لكل وحدة يجب أن تكون بين 0 و 8 ساعات.'
+  }
+
   const autoClose = Number(form.auto_close_incomplete_after_hours)
   if (Number.isNaN(autoClose) || autoClose < 6 || autoClose > 48) {
     errors.auto_close_incomplete_after_hours = 'مدة الإغلاق التلقائي يجب أن تكون بين 6 و 48 ساعة.'
@@ -288,6 +323,64 @@ export function validateResolveRecordForm(form, record) {
     errors.resolution_notes = 'ملاحظة التسوية يجب ألا تتجاوز 500 حرف.'
   } else if (['excused_half_day', 'forgot_checkout_penalty'].includes(resType) && notes.length < 5) {
     errors.resolution_notes = 'يرجى كتابة ملاحظة توضيحية (5 أحرف على الأقل).'
+  }
+
+  return {
+    valid: Object.keys(errors).length === 0,
+    errors,
+  }
+}
+
+export function validateLocationForm(branch) {
+  const errors = {}
+
+  const name = String(branch?.name || '').trim()
+  if (!name) {
+    errors.name = 'اسم الفرع أو المقر مطلوب.'
+  } else if (name.length < 2) {
+    errors.name = 'اسم الفرع يجب أن يكون حرفين على الأقل.'
+  } else if (name.length > 150) {
+    errors.name = 'اسم الفرع يجب ألا يتجاوز 150 حرفاً.'
+  }
+
+  const code = String(branch?.code || '').trim()
+  if (code && (!/^[A-Za-z0-9_-]+$/.test(code) || code.length > 40)) {
+    errors.code = 'كود الفرع يقبل حروفاً وأرقاماً إنجليزية وشرطة فقط بحد أقصى 40 حرفاً.'
+  }
+
+  const radius = Number(branch?.radius_meters)
+  if (Number.isNaN(radius) || radius < 20 || radius > 5000) {
+    errors.radius_meters = 'نصف القطر المسموح يجب أن يكون بين 20 و 5000 متر.'
+  }
+
+  const ips = Array.isArray(branch?.allowed_ips) ? branch.allowed_ips : []
+  const invalidIp = ips.find((entry) => !isValidIpRule(entry))
+  if (invalidIp) {
+    errors.allowed_ips = `صيغة الـ IP غير صالحة: ${invalidIp}`
+  }
+
+  const hasLat = branch?.latitude !== null && branch?.latitude !== '' && branch?.latitude !== undefined
+  const hasLng = branch?.longitude !== null && branch?.longitude !== '' && branch?.longitude !== undefined
+
+  if (hasLat !== hasLng) {
+    if (!hasLat) errors.latitude = 'يرجى إدخال خط العرض مع خط الطول.'
+    if (!hasLng) errors.longitude = 'يرجى إدخال خط الطول مع خط العرض.'
+  } else if (hasLat && hasLng) {
+    const lat = Number(branch.latitude)
+    const lng = Number(branch.longitude)
+    if (Number.isNaN(lat) || lat < -90 || lat > 90) {
+      errors.latitude = 'خط العرض يجب أن يكون بين -90 و 90.'
+    }
+    if (Number.isNaN(lng) || lng < -180 || lng > 180) {
+      errors.longitude = 'خط الطول يجب أن يكون بين -180 و 180.'
+    }
+    if (!errors.latitude && !errors.longitude && Math.abs(lat) < 0.0001 && Math.abs(lng) < 0.0001) {
+      errors.latitude = 'إحداثيات (0, 0) غير صالحة لمقر الفرع.'
+    }
+  }
+
+  if (ips.length === 0 && (!hasLat || !hasLng)) {
+    errors.allowed_ips = 'يجب تحديد عنوان IP أو إحداثيات GPS على الأقل للفرع.'
   }
 
   return {

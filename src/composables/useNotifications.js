@@ -235,6 +235,10 @@ export function useNotifications() {
           notifications.value.unshift(normalizedItem)
         }
 
+        if (data.type === 'attendance_presence_check' && typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('oms:attendance-presence-check', { detail: data }))
+        }
+
         // 2. تشغيل صوت تنبيه لطيف خفيف
         playNotificationSound()
 

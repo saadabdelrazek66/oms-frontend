@@ -73,10 +73,17 @@ export async function getDeviceFingerprintPayload() {
   ].join('|')
 
   const fingerprint = await sha256Hex(raw)
+  const fpSlice = fingerprint.slice(0, 64)
+  cachedFpValue = fpSlice
+  try {
+    localStorage.setItem('oms_attendance_device_fp', fpSlice)
+  } catch {
+    // Ignore storage failure
+  }
   const meta = detectDeviceMetadata()
 
   return {
-    device_fingerprint: fingerprint.slice(0, 64),
+    device_fingerprint: fpSlice,
     device_label: meta.device_label,
     platform: meta.platform,
   }
@@ -201,6 +208,21 @@ function translateWebAuthnError(err, platformAvailable = true) {
   return err?.message || 'تعذر إتمام التحقق بالبصمة (WebAuthn).'
 }
 
+let cachedFpValue = null
+
+export function setCachedDeviceFingerprint(fp) {
+  if (fp) cachedFpValue = String(fp)
+}
+
+export function getSyncCachedDeviceFingerprint() {
+  if (cachedFpValue) return cachedFpValue
+  try {
+    return localStorage.getItem('oms_attendance_device_fp') || null
+  } catch {
+    return null
+  }
+}
+
 export function getStoredWebAuthnCredentialId() {
   try {
     return localStorage.getItem(WEBAUTHN_CRED_KEY) || null
@@ -229,13 +251,26 @@ function base64UrlToBuffer(base64url) {
   return arr.buffer
 }
 
-export async function registerDevicePasskey(user) {
+export async function registerDevicePasskey(user, fetchChallengeFn, deviceFingerprint = null) {
   const availability = await getWebAuthnAvailability()
   if (!availability.supported) {
     throw new Error(availability.messageAr)
   }
 
-  const challenge = crypto.getRandomValues(new Uint8Array(32))
+  if (typeof fetchChallengeFn !== 'function') {
+    throw new Error('تعذر الاتصال بالخادم لإصدار تحدي التوثيق الأمني.')
+  }
+
+  const challengeRes = await fetchChallengeFn({
+    purpose: 'register',
+    ...(deviceFingerprint ? { device_fingerprint: deviceFingerprint } : {}),
+  })
+  const serverChallenge = challengeRes?.data?.data || challengeRes?.data || {}
+  if (!serverChallenge.challenge_id || !serverChallenge.challenge) {
+    throw new Error('فشل الخادم في إصدار التحدي الأمني لربط البصمة.')
+  }
+
+  const challenge = base64UrlToBuffer(serverChallenge.challenge)
   const userIdBytes = new TextEncoder().encode(`oms-user-${user?.id || '0'}`)
 
   const authenticatorSelection = availability.platformAvailable
@@ -254,8 +289,8 @@ export async function registerDevicePasskey(user) {
       publicKey: {
         challenge,
         rp: {
-          name: 'OMS Attendance',
-          id: window.location.hostname,
+          name: serverChallenge.rp_name || 'OMS Attendance',
+          id: serverChallenge.rp_id || window.location.hostname,
         },
         user: {
           id: userIdBytes,
@@ -267,18 +302,24 @@ export async function registerDevicePasskey(user) {
           { type: 'public-key', alg: -257 },
         ],
         authenticatorSelection,
-        timeout: 60000,
+        timeout: serverChallenge.timeout || 60000,
       },
     })
   } catch (err) {
     throw new Error(translateWebAuthnError(err, availability.platformAvailable))
   }
 
-  if (!credential) {
+  if (!credential || !credential.response) {
     throw new Error('لم يكتمل إنشاء مفتاح الأمان على هذا الجهاز.')
   }
 
+  const spkiBuffer = credential.response.getPublicKey?.()
+  if (!spkiBuffer) {
+    throw new Error('المتصفح الحالي لا يدعم استخراج المفتاح العام (SPKI). يرجى استخدام Chrome أو Edge المحدّث.')
+  }
+
   const credentialId = credential.id || bufferToBase64Url(credential.rawId)
+  const alg = credential.response.getPublicKeyAlgorithm?.() ?? -7
   try {
     localStorage.setItem(WEBAUTHN_CRED_KEY, credentialId)
   } catch {
@@ -286,44 +327,80 @@ export async function registerDevicePasskey(user) {
   }
 
   return {
+    challenge_id: serverChallenge.challenge_id,
     webauthn_credential_id: credentialId,
-    webauthn_public_key: credential.response?.getPublicKey
-      ? bufferToBase64Url(credential.response.getPublicKey())
-      : null,
+    webauthn_public_key: bufferToBase64Url(spkiBuffer),
+    webauthn_public_key_alg: alg,
+    client_data_json: bufferToBase64Url(credential.response.clientDataJSON),
   }
 }
 
-export async function verifyDevicePasskey(credentialId) {
+export async function verifyDevicePasskey(credentialId, fetchChallengeFn, deviceFingerprint = null) {
   const availability = await getWebAuthnAvailability()
   if (!availability.supported) {
     throw new Error(availability.messageAr)
   }
 
-  const targetId = credentialId || getStoredWebAuthnCredentialId()
+  if (typeof fetchChallengeFn !== 'function') {
+    throw new Error('تعذر الاتصال بالخادم لإصدار تحدي التوثيق الأمني.')
+  }
+
+  const challengeRes = await fetchChallengeFn({
+    purpose: 'assertion',
+    ...(deviceFingerprint ? { device_fingerprint: deviceFingerprint } : {}),
+  })
+  const serverChallenge = challengeRes?.data?.data || challengeRes?.data || {}
+  if (!serverChallenge.challenge_id || !serverChallenge.challenge) {
+    throw new Error('فشل الخادم في إصدار التحدي الأمني للتحقق من البصمة.')
+  }
+
+  const serverAllowed = Array.isArray(serverChallenge.allow_credentials)
+    ? serverChallenge.allow_credentials
+    : []
+  const targetId = credentialId || getStoredWebAuthnCredentialId() || serverAllowed[0]
   if (!targetId) {
     throw new Error('لا يوجد مفتاح أمان (WebAuthn) مربوط بهذا المتصفح بعد. يرجى النزول إلى قسم "أجهزتي المعتمدة وبصمة الأمان" وربط البصمة بجهازك أولاً ثم إعادة المحاولة.')
   }
+
+  const allowIds = Array.from(new Set([targetId, ...serverAllowed].filter(Boolean)))
 
   let assertion
   try {
     assertion = await navigator.credentials.get({
       publicKey: {
-        challenge: crypto.getRandomValues(new Uint8Array(32)),
-        allowCredentials: [
-          {
-            type: 'public-key',
-            id: base64UrlToBuffer(targetId),
-          },
-        ],
+        challenge: base64UrlToBuffer(serverChallenge.challenge),
+        rpId: serverChallenge.rp_id || window.location.hostname,
+        allowCredentials: allowIds.map((id) => ({
+          type: 'public-key',
+          id: base64UrlToBuffer(id),
+        })),
         userVerification: 'preferred',
-        timeout: 45000,
+        timeout: serverChallenge.timeout || 45000,
       },
     })
   } catch (err) {
     throw new Error(translateWebAuthnError(err, availability.platformAvailable))
   }
 
-  return Boolean(assertion)
+  if (!assertion || !assertion.response) {
+    throw new Error('تعذر إتمام التحقق بالبصمة (WebAuthn).')
+  }
+
+  const usedCredentialId = assertion.id || bufferToBase64Url(assertion.rawId)
+  try {
+    localStorage.setItem(WEBAUTHN_CRED_KEY, usedCredentialId)
+  } catch {
+    // Ignore storage failure
+  }
+
+  return {
+    webauthn_verified: true,
+    webauthn_challenge_id: serverChallenge.challenge_id,
+    webauthn_credential_id: usedCredentialId,
+    webauthn_client_data_json: bufferToBase64Url(assertion.response.clientDataJSON),
+    webauthn_authenticator_data: bufferToBase64Url(assertion.response.authenticatorData),
+    webauthn_signature: bufferToBase64Url(assertion.response.signature),
+  }
 }
 
 export function formatMinutesAr(minutes) {

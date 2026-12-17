@@ -36,18 +36,30 @@
         </div>
 
         <p class="gpa-desc">
-          النظام يطلب تأكيد تواجدك الفعلي أثناء الشيفت. رمز التحقق:
-          <code class="gpa-code">{{ pendingCheck.challenge_code }}</code>
+          النظام يطلب تأكيد تواجدك الفعلي أثناء الشيفت. يرجى كتابة الرمز الظاهر في الصورة:
         </p>
+
+        <div v-if="pendingCheck.challenge_svg_data_uri" class="gpa-svg-wrap">
+          <img
+            :src="pendingCheck.challenge_svg_data_uri"
+            alt="رمز تأكيد التواجد المرئي"
+            class="gpa-svg-img"
+            draggable="false"
+          />
+          <span v-if="(pendingCheck.failed_attempts ?? 0) > 0" class="gpa-attempts-hint">
+            محاولات متبقية: {{ Math.max(0, (pendingCheck.max_attempts ?? 5) - pendingCheck.failed_attempts) }}
+          </span>
+        </div>
 
         <div class="gpa-actions">
           <div class="gpa-input-wrap">
             <input
               v-model="challengeInput"
               type="text"
+              autocomplete="off"
               class="gpa-input"
               :class="{ 'is-error': challengeError }"
-              placeholder="أدخل رمز التحقق"
+              placeholder="اكتب الرمز من الصورة"
               maxlength="12"
               @input="challengeError = ''"
               @keyup.enter="submitCheck"
@@ -90,9 +102,9 @@ const challengeError = ref('')
 const submitting = ref(false)
 
 watch(
-  pendingCheck,
-  (val) => {
-    challengeInput.value = val?.challenge_code || ''
+  () => pendingCheck.value?.id,
+  () => {
+    challengeInput.value = ''
     challengeError.value = ''
   },
   { immediate: true }
@@ -206,14 +218,25 @@ const submitCheck = async () => {
   color: #e2e8f0;
 }
 
-.gpa-code {
-  background: rgba(15, 23, 42, 0.88);
-  border: 1px dashed rgba(245, 158, 11, 0.65);
-  color: #fcd34d;
-  padding: 2px 8px;
-  border-radius: 6px;
-  font-weight: 800;
-  letter-spacing: 1px;
+.gpa-svg-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.gpa-svg-img {
+  height: 54px;
+  border-radius: 10px;
+  user-select: none;
+  pointer-events: none;
+}
+
+.gpa-attempts-hint {
+  font-size: 11.5px;
+  color: #fca5a5;
+  font-weight: 700;
 }
 
 .gpa-actions {

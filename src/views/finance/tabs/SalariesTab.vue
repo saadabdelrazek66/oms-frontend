@@ -234,6 +234,12 @@
                       (خصم مقترح: {{ Number(emp.unpaid_leave_deduction_estimate).toLocaleString() }} ج.م)
                     </span>
                   </div>
+                  <div v-if="Number(emp.attendance_deduction_estimate || 0) > 0" class="unpaid-leave-hint">
+                    خصم حضور/تأخير مقترح: {{ Number(emp.attendance_deduction_estimate).toLocaleString() }} ج.م
+                    <span v-if="emp.estimated_net_salary !== null && emp.estimated_net_salary !== undefined">
+                      (صافي تقديري: {{ Number(emp.estimated_net_salary).toLocaleString() }} ج.م)
+                    </span>
+                  </div>
                   <div v-if="Number(emp.attendance_summary?.incomplete_days || emp.incomplete_attendance_days || 0) > 0" class="incomplete-att-hint">
                     ⚠️ بدون انصراف: {{ Number(emp.attendance_summary?.incomplete_days || emp.incomplete_attendance_days) }} يوم غير مسوّى
                   </div>

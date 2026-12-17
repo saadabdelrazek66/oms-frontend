@@ -1,7 +1,14 @@
 import { computed, ref } from 'vue'
 import api from '@/axios'
 import { attendanceApi } from '../api/attendanceApi'
-import { getStoredWebAuthnCredentialId, toLocalDateString, verifyDevicePasskey } from '../utils/deviceAndGeo'
+import {
+  captureCurrentPosition,
+  getDeviceFingerprintPayload,
+  getStoredWebAuthnCredentialId,
+  getSyncCachedDeviceFingerprint,
+  toLocalDateString,
+  verifyDevicePasskey,
+} from '../utils/deviceAndGeo'
 import { extractApiErrors, validatePresenceChallenge } from '../validation/attendanceValidator'
 import { useBrowserNotifications } from '@/modules/subscriptions/composables/useBrowserNotifications'
 
@@ -154,6 +161,26 @@ const unlockAudioOnGesture = () => {
 
 let focusCheckHandler = null
 let pagehideHandler = null
+let presencePushHandler = null
+let activityTouchHandler = null
+let lastDomActivityMs = Date.now()
+
+const markDomActive = () => {
+  const now = Date.now()
+  if (now - lastDomActivityMs >= 1000) {
+    lastDomActivityMs = now
+  }
+}
+
+const getTelemetryActivity = () => {
+  const idleSeconds = Math.max(0, Math.floor((Date.now() - lastDomActivityMs) / 1000))
+  const thresholdSec = Math.max(60, Number(statusData.value?.policy?.idle_threshold_minutes ?? 10) * 60)
+  const isTabVisible = typeof document === 'undefined' || !document.hidden
+  return {
+    idle_seconds: idleSeconds,
+    is_active: isTabVisible && idleSeconds < thresholdSec,
+  }
+}
 
 const sendPagehideBeacon = () => {
   try {
@@ -165,6 +192,8 @@ const sendPagehideBeacon = () => {
     const baseUrl = String(api.defaults.baseURL || '').replace(/\/+$/, '')
     if (!baseUrl) return
 
+    const deviceFp = getSyncCachedDeviceFingerprint()
+    const telemetry = getTelemetryActivity()
     fetch(`${baseUrl}/attendance/heartbeat`, {
       method: 'POST',
       keepalive: true,
@@ -172,11 +201,13 @@ const sendPagehideBeacon = () => {
         'Content-Type': 'application/json',
         Accept: 'application/json',
         Authorization: `Bearer ${token}`,
+        ...(deviceFp ? { 'X-Device-Fingerprint': deviceFp } : {}),
       },
       body: JSON.stringify({
         event_type: 'pagehide',
-        is_active: true,
-        idle_seconds: 0,
+        is_active: telemetry.is_active,
+        idle_seconds: telemetry.idle_seconds,
+        ...(deviceFp ? { device_fingerprint: deviceFp } : {}),
       }),
     }).catch(() => {})
   } catch {
@@ -189,7 +220,20 @@ const attachActivityListeners = () => {
   window.addEventListener('keydown', unlockAudioOnGesture, { passive: true })
   window.addEventListener('click', unlockAudioOnGesture, { passive: true })
 
+  activityTouchHandler = () => {
+    markDomActive()
+  }
+  for (const ev of ['mousemove', 'keydown', 'mousedown', 'scroll', 'touchstart']) {
+    window.addEventListener(ev, activityTouchHandler, { passive: true })
+  }
+
+  presencePushHandler = () => {
+    fetchGlobalMyStatus()
+  }
+  window.addEventListener('oms:attendance-presence-check', presencePushHandler)
+
   focusCheckHandler = () => {
+    markDomActive()
     if (typeof document !== 'undefined' && document.hidden) return
     refreshStatusIfStale(20000)
   }
@@ -210,6 +254,16 @@ const detachActivityListeners = () => {
   if (!activeTrackingAttached || typeof window === 'undefined') return
   window.removeEventListener('keydown', unlockAudioOnGesture)
   window.removeEventListener('click', unlockAudioOnGesture)
+  if (activityTouchHandler) {
+    for (const ev of ['mousemove', 'keydown', 'mousedown', 'scroll', 'touchstart']) {
+      window.removeEventListener(ev, activityTouchHandler)
+    }
+    activityTouchHandler = null
+  }
+  if (presencePushHandler) {
+    window.removeEventListener('oms:attendance-presence-check', presencePushHandler)
+    presencePushHandler = null
+  }
   if (focusCheckHandler) {
     window.removeEventListener('focus', focusCheckHandler)
     if (typeof document !== 'undefined') {
@@ -253,12 +307,33 @@ const sendHeartbeat = async () => {
   const rec = statusData.value?.record
   if (!rec?.check_in_at || rec?.check_out_at) return
 
-  // Connected session heartbeat: never mark employees idle when working outside OMS
+  // Connected session heartbeat with real browser telemetry (idle/active tracking)
   try {
-    const res = await attendanceApi.heartbeat({
-      is_active: true,
-      idle_seconds: 0,
-    })
+    const telemetry = getTelemetryActivity()
+    const hbPayload = {
+      is_active: telemetry.is_active,
+      idle_seconds: telemetry.idle_seconds,
+    }
+
+    const isOnsite = statusData.value?.work_type !== 'remote'
+    const mode = statusData.value?.policy?.onsite_verification_mode || 'either'
+    if (isOnsite && mode !== 'ip_only' && typeof navigator !== 'undefined' && navigator.permissions?.query) {
+      try {
+        const perm = await navigator.permissions.query({ name: 'geolocation' })
+        if (perm?.state === 'granted') {
+          const geo = await captureCurrentPosition(4500)
+          if (geo.ok) {
+            hbPayload.lat = geo.lat
+            hbPayload.lng = geo.lng
+            hbPayload.gps_accuracy_meters = geo.gps_accuracy_meters
+          }
+        }
+      } catch {
+        // Ignore permissions API unavailability
+      }
+    }
+
+    const res = await attendanceApi.heartbeat(hbPayload)
     const payload = res.data?.data
     if (payload?.record && statusData.value) {
       statusData.value = {
@@ -409,14 +484,19 @@ export function useAttendanceMonitor() {
     }
 
     try {
-      let webauthnVerified = false
+      let webauthnPayload = {}
       if (statusData.value?.work_type === 'remote' && statusData.value?.policy?.require_webauthn_for_remote) {
-        webauthnVerified = await verifyDevicePasskey(getStoredWebAuthnCredentialId())
+        const dev = await getDeviceFingerprintPayload().catch(() => null)
+        webauthnPayload = await verifyDevicePasskey(
+          getStoredWebAuthnCredentialId(),
+          (params) => attendanceApi.getWebAuthnChallenge(params),
+          dev?.device_fingerprint || null
+        )
       }
 
       const res = await attendanceApi.respondPresenceCheck(pendingCheck.value.id, {
         challenge_code: String(challengeCode || '').trim().toUpperCase(),
-        webauthn_verified: webauthnVerified,
+        ...webauthnPayload,
       })
 
       await fetchGlobalMyStatus()

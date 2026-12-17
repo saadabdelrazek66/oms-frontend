@@ -9,20 +9,32 @@
           <span class="timer-pill">المتبقي: {{ formattedCountdown }}</span>
         </div>
         <p>
-          النظام يطلب تأكيد تواجدك الفعلي أثناء الشيفت. رمز التحقق:
-          <code class="challenge-code">{{ pendingCheck.challenge_code }}</code>
+          النظام يطلب تأكيد تواجدك الفعلي أثناء الشيفت. يرجى كتابة الرمز الظاهر في الصورة يدوياً:
         </p>
+        <div v-if="pendingCheck.challenge_svg_data_uri" class="challenge-svg-box">
+          <img
+            :src="pendingCheck.challenge_svg_data_uri"
+            alt="رمز تأكيد التواجد المرئي"
+            class="challenge-svg-img"
+            draggable="false"
+          />
+          <span v-if="(pendingCheck.failed_attempts ?? 0) > 0" class="attempts-left-hint">
+            محاولات متبقية: {{ Math.max(0, (pendingCheck.max_attempts ?? 5) - pendingCheck.failed_attempts) }}
+          </span>
+        </div>
       </div>
       <div class="presence-actions">
         <div class="challenge-input-wrap">
           <input
             v-model="challengeInput"
             type="text"
+            autocomplete="off"
             class="att-input challenge-input"
             :class="{ 'input-error': challengeError }"
-            placeholder="أدخل رمز التحقق"
+            placeholder="اكتب الرمز من الصورة"
             maxlength="12"
             @input="challengeError = ''"
+            @keyup.enter="handleRespondPresence"
           />
           <span v-if="challengeError" class="field-error">{{ challengeError }}</span>
         </div>
@@ -330,12 +342,31 @@
             <strong>{{ recordsSummary.present_days }}</strong>
           </div>
           <div class="kpi-box">
-            <span>أيام التأخير (الدقائق)</span>
-            <strong>{{ recordsSummary.late_days }} <small>({{ recordsSummary.total_late_minutes }} د)</small></strong>
+            <span>التأخير / الانصراف المبكر</span>
+            <strong>
+              {{ recordsSummary.total_late_minutes }} د
+              <small v-if="(recordsSummary.total_early_leave_minutes || 0) > 0">
+                + {{ recordsSummary.total_early_leave_minutes }} د مبكر
+              </small>
+            </strong>
           </div>
           <div class="kpi-box">
             <span>إجمالي العمل الفعلي</span>
-            <strong>{{ formatMinutesAr(recordsSummary.total_worked_minutes) }}</strong>
+            <strong>
+              {{ formatMinutesAr(recordsSummary.total_worked_minutes) }}
+              <small v-if="(recordsSummary.total_approved_overtime_minutes || 0) > 0" class="text-green">
+                (+{{ recordsSummary.total_approved_overtime_minutes }} د إضافي معتمد)
+              </small>
+            </strong>
+          </div>
+          <div class="kpi-box">
+            <span>رصيد التسوية التلقائية / الاستراحة</span>
+            <strong>
+              {{ statusData?.forgot_checkout_allowance_remaining ?? 0 }} متبقي
+              <small v-if="statusData?.policy?.max_break_minutes_per_day">
+                • حد الاستراحة {{ statusData.policy.max_break_minutes_per_day }} د/يوم
+              </small>
+            </strong>
           </div>
           <div class="kpi-box">
             <span>متوسط الموثوقية</span>
@@ -387,11 +418,24 @@
                   </div>
                 </td>
                 <td>{{ formatClockTime(rec.check_in_at) }}</td>
-                <td>{{ formatClockTime(rec.check_out_at) }}</td>
+                <td>
+                  <span>{{ formatClockTime(rec.check_out_at) }}</span>
+                  <div v-if="rec.early_leave_minutes > 0" class="muted-txt" style="font-size: 11px; color: #fca5a5;">
+                    انصراف مبكر {{ rec.early_leave_minutes }} د
+                  </div>
+                  <div v-else-if="rec.overtime_minutes > 0" class="muted-txt" style="font-size: 11px; color: #7dd3fc;">
+                    إضافي {{ rec.overtime_minutes }} د {{ rec.overtime_approved ? '✓' : '(قيد الاعتماد)' }}
+                  </div>
+                </td>
                 <td>{{ rec.late_minutes > 0 ? `${rec.late_minutes} د` : '—' }}</td>
                 <td>{{ rec.break_minutes > 0 ? formatMinutesAr(rec.break_minutes) : '—' }}</td>
                 <td><strong>{{ formatMinutesAr(rec.worked_minutes) }}</strong></td>
-                <td><span class="method-tag">{{ verificationMethodLabel(rec.verification_method) }}</span></td>
+                <td>
+                  <span class="method-tag">{{ verificationMethodLabel(rec.verification_method) }}</span>
+                  <div v-if="rec.check_in_location?.name" class="muted-txt" style="font-size: 11px; margin-top: 2px;">
+                    📍 {{ rec.check_in_location.name }}
+                  </div>
+                </td>
                 <td>
                   <span class="score-pill" :class="scoreClass(rec.verification_score)">
                     {{ rec.verification_score }}%
@@ -449,8 +493,8 @@
               <span>آخر IP: <b dir="ltr">{{ dev.last_ip || '—' }}</b></span>
               <span>
                 WebAuthn:
-                <b :class="dev.webauthn_credential_id ? 'text-green' : 'text-slate'">
-                  {{ dev.webauthn_credential_id ? 'مفعل' : 'غير مربوط' }}
+                <b :class="dev.has_webauthn_public_key ? 'text-green' : dev.webauthn_credential_id ? 'text-amber' : 'text-slate'">
+                  {{ dev.has_webauthn_public_key ? 'مفعل وموثق' : dev.webauthn_credential_id ? 'يحتاج إعادة ربط' : 'غير مربوط' }}
                 </b>
               </span>
             </div>
@@ -466,7 +510,7 @@
                 {{
                   bindingWebAuthnId === dev.id
                     ? 'جارٍ الربط...'
-                    : dev.webauthn_credential_id
+                    : dev.has_webauthn_public_key
                       ? 'تحديث البصمة / WebAuthn'
                       : 'ربط بصمة الجهاز (WebAuthn)'
                 }}
@@ -610,6 +654,9 @@ const recordsSummary = ref({
   present_days: 0,
   late_days: 0,
   total_late_minutes: 0,
+  total_early_leave_minutes: 0,
+  total_approved_overtime_minutes: 0,
+  total_break_minutes: 0,
   total_worked_minutes: 0,
   avg_verification_score: 100,
 })
@@ -631,9 +678,14 @@ const elapsedShiftDisplay = computed(() => {
   return formatMinutesAr(totalMins)
 })
 
-watch(pendingCheck, (val) => {
-  challengeInput.value = val?.challenge_code || ''
-})
+watch(
+  () => pendingCheck.value?.id,
+  () => {
+    challengeInput.value = ''
+    challengeError.value = ''
+  },
+  { immediate: true }
+)
 
 const fetchMyStatus = async () => {
   loadingStatus.value = true
@@ -706,9 +758,12 @@ const handleCheckIn = async () => {
 
     const storedCredId = getStoredWebAuthnCredentialId()
     if (!isOnsite && statusData.value?.policy?.require_webauthn_for_remote) {
-      const ok = await verifyDevicePasskey(storedCredId)
-      payload.webauthn_verified = ok
-      payload.webauthn_credential_id = storedCredId
+      const webauthnPayload = await verifyDevicePasskey(
+        storedCredId,
+        (params) => attendanceApi.getWebAuthnChallenge(params),
+        deviceInfo.device_fingerprint
+      )
+      Object.assign(payload, webauthnPayload)
     } else if (storedCredId) {
       payload.webauthn_credential_id = storedCredId
     }
@@ -783,7 +838,25 @@ const handleCheckOut = async () => {
   submittingClock.value = true
   actionError.value = ''
   try {
-    const res = await attendanceApi.checkOut()
+    const payload = {}
+    const isOnsite = statusData.value?.work_type !== 'remote'
+    const policy = statusData.value?.policy || {}
+    const mode = policy.onsite_verification_mode || 'either'
+
+    if (isOnsite && mode !== 'ip_only') {
+      const geo = await captureCurrentPosition(6500)
+      if (geo.ok) {
+        payload.lat = geo.lat
+        payload.lng = geo.lng
+        payload.gps_accuracy_meters = geo.gps_accuracy_meters
+      } else if (policy.enforce_onsite_location_on_checkout && (mode === 'gps_only' || mode === 'both')) {
+        actionError.value = geo.messageAr
+        alertService.error(geo.messageAr)
+        return
+      }
+    }
+
+    const res = await attendanceApi.checkOut(payload)
     alertService.success(res.data?.message || 'تم تسجيل الانصراف بنجاح.')
     await Promise.all([fetchMyStatus(), fetchMyRecords()])
   } catch (err) {
@@ -833,9 +906,13 @@ const handleBindWebAuthn = async (device) => {
   bindingWebAuthnId.value = device.id
   webauthnBindError.value = ''
   try {
-    const keyData = await registerDevicePasskey(authStore.user)
+    const keyData = await registerDevicePasskey(
+      authStore.user,
+      (params) => attendanceApi.getWebAuthnChallenge(params),
+      device.device_fingerprint
+    )
     await attendanceApi.registerWebAuthn(device.id, keyData)
-    alertService.success('تم ربط البصمة / مفتاح الأمان بالجهاز بنجاح.')
+    alertService.success('تم ربط وتوثيق البصمة / مفتاح الأمان بالجهاز بنجاح.')
     await fetchMyDevices()
   } catch (err) {
     const msg = extractValidationError(err, 'تعذر ربط مفتاح الأمان، يرجى المحاولة مرة أخرى.')
@@ -1067,13 +1144,25 @@ onUnmounted(() => {
   font-size: 13px;
 }
 
-.challenge-code {
-  background: rgba(15, 23, 42, 0.8);
-  padding: 2px 8px;
-  border-radius: 6px;
-  color: #38bdf8;
-  font-weight: 800;
-  letter-spacing: 1px;
+.challenge-svg-box {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.challenge-svg-img {
+  height: 54px;
+  border-radius: 10px;
+  user-select: none;
+  pointer-events: none;
+}
+
+.attempts-left-hint {
+  font-size: 12px;
+  color: #fca5a5;
+  font-weight: 700;
 }
 
 .presence-actions {
